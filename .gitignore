@@ -20,3 +20,6 @@ Postman/
 docs/learning/sdk-share-dumps/
 tmp/
 test-results/
+
+# Vendor Obsidian plugin bundles (minified; excluded from repo + code graph)
+.obsidian/plugins/
