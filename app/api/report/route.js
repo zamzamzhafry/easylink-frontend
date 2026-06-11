@@ -11,9 +11,9 @@ import {
   isAllowedGroup,
   unauthorizedResponse,
 } from '@/lib/auth-session';
+import { classifyAttendanceStatus } from '@/lib/attendance-day';
 
 const DRILLDOWN_LIMIT = 400;
-const LATE_THRESHOLD_MINUTES = 15;
 const STATUS_KEYS = ['on_time', 'late', 'early_leave', 'anomaly'];
 const STATUS_LABELS = {
   on_time: 'On Time',
@@ -60,27 +60,19 @@ function categorizeRow(row) {
 function buildNormalizedRows(rawRows) {
   if (!Array.isArray(rawRows)) return [];
   return rawRows.map((row) => {
-    let status = 'normal';
-    const flags = [];
-    const scheduledIn = toMinutes(row.jam_masuk);
-    const scheduledOut = toMinutes(row.jam_keluar);
-    const actualIn = toMinutes(row.masuk);
-    const actualOut = toMinutes(row.keluar);
-    if (scheduledIn !== null && actualIn !== null) {
-      if (actualIn - scheduledIn > LATE_THRESHOLD_MINUTES) {
-        status = 'terlambat';
-        flags.push('terlambat');
-      }
-    }
-    const isNextDay = Number(row.next_day ?? 0) === 1;
-    if (scheduledOut !== null && actualOut !== null && !isNextDay) {
-      if (scheduledOut - actualOut > LATE_THRESHOLD_MINUTES) {
-        if (status === 'normal') {
-          status = 'pulang_awal';
-        }
-        flags.push('pulang_awal');
-      }
-    }
+    // Canonical classifier (ADR-0002). Report rows always have masuk/keluar from
+    // the scanlog join, so tidak_hadir never triggers; scanCount is not passed,
+    // so double_punch is not produced -> vocabulary stays normal|terlambat|pulang_awal.
+    // NOTE: behavior change for overnight shifts per ADR-0002 (early-leave is now
+    // detected on next_day shifts, which the old inline copy skipped).
+    const status = classifyAttendanceStatus({
+      firstScan: row.masuk,
+      lastScan: row.keluar,
+      shiftIn: row.jam_masuk,
+      shiftOut: row.jam_keluar,
+      nextDay: Number(row.next_day ?? 0) === 1,
+    });
+    const flags = status === 'normal' ? [] : [status];
     return {
       ...row,
       status,
@@ -141,17 +133,17 @@ function formatDrilldownRow(row, isAdmin) {
   const scheduledOut = toMinutes(row.jam_keluar);
   const actualIn = toMinutes(row.masuk);
   const actualOut = toMinutes(row.keluar);
-  
+
   let workedMinutes = null;
   if (actualIn !== null && actualOut !== null) {
     const isNextDay = Number(row.next_day ?? 0) === 1;
     if (isNextDay) {
-      workedMinutes = (1440 - actualIn) + actualOut;
+      workedMinutes = 1440 - actualIn + actualOut;
     } else {
       workedMinutes = actualOut - actualIn;
     }
   }
-  
+
   const drilldownRow = {
     employee_id: row.karyawan_id == null ? null : Number(row.karyawan_id),
     employee_name: row.nama,
@@ -183,7 +175,7 @@ function buildDrilldownPayload(rows, isAdmin, page = 1, limit = DRILLDOWN_LIMIT)
   const endIndex = startIndex + limit;
   const paginated = rows.slice(startIndex, endIndex);
   return {
-    rows: paginated.map(row => formatDrilldownRow(row, isAdmin)),
+    rows: paginated.map((row) => formatDrilldownRow(row, isAdmin)),
     limit: limit,
     page: page,
     total,
@@ -246,7 +238,10 @@ export async function GET(req) {
   const wantsDownload = searchParams.get('download') === '1';
   const wantsExcel = searchParams.get('excel') === '1';
   const page = Math.max(1, Number.parseInt(searchParams.get('page') || '1', 10));
-  const limit = Math.min(1000, Math.max(1, Number.parseInt(searchParams.get('limit') || String(DRILLDOWN_LIMIT), 10)));
+  const limit = Math.min(
+    1000,
+    Math.max(1, Number.parseInt(searchParams.get('limit') || String(DRILLDOWN_LIMIT), 10))
+  );
   const drilldownStatus = searchParams.get('drilldown_status') || null;
   const drilldownGroup = searchParams.get('drilldown_group') || null;
 
@@ -365,7 +360,7 @@ export async function GET(req) {
 
   if (wantsExcel) {
     const workbook = XLSX.utils.book_new();
-    
+
     const dataHeaders = [
       'Date',
       'Employee',
@@ -381,13 +376,12 @@ export async function GET(req) {
       'Worked Hours',
       'Scans',
     ];
-    
-    const dataRows = sortedRows.map(row => {
+
+    const dataRows = sortedRows.map((row) => {
       const workedMinutes = row.worked_minutes != null ? row.worked_minutes : null;
-      const workedHours = workedMinutes != null 
-        ? `${Math.floor(workedMinutes / 60)}h ${workedMinutes % 60}m`
-        : '-';
-      
+      const workedHours =
+        workedMinutes != null ? `${Math.floor(workedMinutes / 60)}h ${workedMinutes % 60}m` : '-';
+
       return [
         row.scan_date,
         row.nama,
@@ -404,26 +398,26 @@ export async function GET(req) {
         row.scan_count ?? 0,
       ];
     });
-    
+
     const dataSheet = XLSX.utils.aoa_to_sheet([dataHeaders, ...dataRows]);
     XLSX.utils.book_append_sheet(workbook, dataSheet, 'Attendance Data');
-    
+
     const series = buildSeries(sortedRows);
     const pieHeaders = ['Status', 'Count'];
-    const pieRows = series.pie.map(item => [item.name, item.value]);
+    const pieRows = series.pie.map((item) => [item.name, item.value]);
     const pieSheet = XLSX.utils.aoa_to_sheet([pieHeaders, ...pieRows]);
     XLSX.utils.book_append_sheet(workbook, pieSheet, 'Status Summary');
-    
-    const barHeaders = ['Group', ...series.bar.series.map(s => s.name)];
+
+    const barHeaders = ['Group', ...series.bar.series.map((s) => s.name)];
     const barRows = series.bar.categories.map((category, idx) => [
       category,
-      ...series.bar.series.map(s => s.data[idx])
+      ...series.bar.series.map((s) => s.data[idx]),
     ]);
     const barSheet = XLSX.utils.aoa_to_sheet([barHeaders, ...barRows]);
     XLSX.utils.book_append_sheet(workbook, barSheet, 'Group Summary');
-    
+
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
-    
+
     return new NextResponse(buffer, {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -433,16 +427,18 @@ export async function GET(req) {
   }
 
   const series = buildSeries(sortedRows);
-  
+
   let filteredForDrilldown = sortedRows;
   if (drilldownStatus) {
-    filteredForDrilldown = filteredForDrilldown.filter(row => categorizeRow(row) === drilldownStatus);
+    filteredForDrilldown = filteredForDrilldown.filter(
+      (row) => categorizeRow(row) === drilldownStatus
+    );
   }
   if (drilldownGroup) {
-      filteredForDrilldown = filteredForDrilldown.filter(row => {
-          const groupId = row.group_id == null ? 'group-ungrouped' : `group-${row.group_id}`;
-          return groupId === drilldownGroup || row.nama_group === drilldownGroup;
-      });
+    filteredForDrilldown = filteredForDrilldown.filter((row) => {
+      const groupId = row.group_id == null ? 'group-ungrouped' : `group-${row.group_id}`;
+      return groupId === drilldownGroup || row.nama_group === drilldownGroup;
+    });
   }
 
   filteredForDrilldown.sort((a, b) => {
@@ -468,7 +464,7 @@ export async function GET(req) {
   }
   groupsQuery += ' ORDER BY g.nama_group ASC';
   const [groupsRows] = await pool.query(groupsQuery, groupsParams);
-  const availableGroups = groupsRows.map(g => ({ id: Number(g.id), label: g.nama_group }));
+  const availableGroups = groupsRows.map((g) => ({ id: Number(g.id), label: g.nama_group }));
 
   // Fetch all available employees for filter dropdown
   let employeesQuery = `
@@ -501,9 +497,9 @@ export async function GET(req) {
   }
   employeesQuery += ' ORDER BY k.nama ASC';
   const [employeesRows] = await pool.query(employeesQuery, employeesParams);
-  const availableEmployees = employeesRows.map(e => ({
+  const availableEmployees = employeesRows.map((e) => ({
     id: Number(e.id),
-    label: `${e.nama}${e.pin ? ` (${e.pin})` : ''}`
+    label: `${e.nama}${e.pin ? ` (${e.pin})` : ''}`,
   }));
 
   return NextResponse.json({
@@ -514,7 +510,7 @@ export async function GET(req) {
     metadata: {
       totalRecords: sortedRows.length,
       drilldownLimit: limit,
-      drilldownTotal: drilldown.total
+      drilldownTotal: drilldown.total,
     },
     availableGroups,
     availableEmployees,

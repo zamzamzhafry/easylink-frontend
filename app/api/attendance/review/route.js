@@ -8,6 +8,7 @@ import {
   getAuthContextFromCookies,
   unauthorizedResponse,
 } from '@/lib/auth-session';
+import { classifyAttendanceStatus } from '@/lib/attendance-day';
 import {
   canAccessAttendanceReviewQueue,
   canAccessRawAttendance,
@@ -29,35 +30,6 @@ async function hasTable(tableName) {
   const exists = Array.isArray(rows) && rows.length > 0;
   tableExistsCache.set(tableName, exists);
   return exists;
-}
-
-function toMinutes(timeValue) {
-  if (!timeValue) return null;
-  const [hh = '0', mm = '0'] = String(timeValue).split(':');
-  const h = Number.parseInt(hh, 10);
-  const m = Number.parseInt(mm, 10);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-  return h * 60 + m;
-}
-
-function buildStatus({ firstScan, lastScan, shiftIn, shiftOut, nextDay, scanCount }) {
-  if (!firstScan || !lastScan) return 'tidak_hadir';
-  const inM = toMinutes(firstScan);
-  const outM = toMinutes(lastScan);
-  const shiftInM = toMinutes(shiftIn);
-  let shiftOutM = toMinutes(shiftOut);
-
-  let status = 'normal';
-  if (shiftInM != null && inM != null && inM - shiftInM > 15) status = 'terlambat';
-
-  if (shiftOutM != null && outM != null) {
-    if (nextDay && shiftOutM < 12 * 60) shiftOutM += 24 * 60;
-    const adjustedOut = nextDay && outM < 12 * 60 ? outM + 24 * 60 : outM;
-    if (status === 'normal' && shiftOutM - adjustedOut > 15) status = 'pulang_awal';
-  }
-
-  if (Number(scanCount || 0) > 2 && status === 'normal') status = 'double_punch';
-  return status;
 }
 
 async function ensureReviewTagTable() {
@@ -268,7 +240,7 @@ export async function GET(req) {
       visible_times: sortedTimes,
       first_scan: firstScan,
       last_scan: lastScan,
-      computed_status: buildStatus({
+      computed_status: classifyAttendanceStatus({
         firstScan,
         lastScan,
         shiftIn: row.jam_masuk,

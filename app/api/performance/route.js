@@ -9,13 +9,7 @@ import {
   isAllowedGroup,
   unauthorizedResponse,
 } from '@/lib/auth-session';
-
-function toMinutes(value) {
-  if (!value || typeof value !== 'string') return null;
-  const [hours, minutes] = value.split(':').map(Number);
-  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
-  return hours * 60 + minutes;
-}
+import { classifyAttendanceStatus } from '@/lib/attendance-day';
 
 function csvEscape(value) {
   return `"${String(value ?? '').replace(/"/g, '""')}"`;
@@ -137,28 +131,19 @@ export async function GET(req) {
 
   const [rows] = await pool.query(query, params);
 
-  const lateMinutesThreshold = 15;
   const normalizedRows = rows.map((row) => {
-    let status = 'normal';
-    const flags = [];
-
-    const scheduledInMinutes = toMinutes(row.jam_masuk);
-    const actualInMinutes = toMinutes(row.masuk);
-    if (scheduledInMinutes !== null && actualInMinutes !== null) {
-      if (actualInMinutes - scheduledInMinutes > lateMinutesThreshold) {
-        status = 'terlambat';
-        flags.push('terlambat');
-      }
-    }
-
-    const scheduledOutMinutes = toMinutes(row.jam_keluar);
-    const actualOutMinutes = toMinutes(row.keluar);
-    if (scheduledOutMinutes !== null && actualOutMinutes !== null && !row.next_day) {
-      if (scheduledOutMinutes - actualOutMinutes > lateMinutesThreshold) {
-        status = status === 'normal' ? 'pulang_awal' : status;
-        flags.push('pulang_awal');
-      }
-    }
+    // Canonical classifier (ADR-0002). Vocabulary stays normal|terlambat|pulang_awal
+    // (no scanCount passed -> no double_punch; masuk/keluar present -> no tidak_hadir).
+    // NOTE: behavior change for overnight shifts per ADR-0002 (early-leave now
+    // detected on next_day shifts, which the old inline copy skipped).
+    const status = classifyAttendanceStatus({
+      firstScan: row.masuk,
+      lastScan: row.keluar,
+      shiftIn: row.jam_masuk,
+      shiftOut: row.jam_keluar,
+      nextDay: Number(row.next_day ?? 0) === 1,
+    });
+    const flags = status === 'normal' ? [] : [status];
 
     return {
       ...row,
@@ -216,7 +201,9 @@ export async function GET(req) {
   const summary = [...summaryMap.values()]
     .map((item) => ({
       ...item,
-      late_rate: item.total_days ? Number(((item.late_days / item.total_days) * 100).toFixed(1)) : 0,
+      late_rate: item.total_days
+        ? Number(((item.late_days / item.total_days) * 100).toFixed(1))
+        : 0,
     }))
     .sort((a, b) => b.late_days - a.late_days || b.anomaly_days - a.anomaly_days);
   const daily = [...dailyMap.values()].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
@@ -237,5 +224,3 @@ export async function GET(req) {
     daily,
   });
 }
-
-

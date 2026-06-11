@@ -10,15 +10,7 @@ import {
   isAllowedGroup,
   unauthorizedResponse,
 } from '@/lib/auth-session';
-
-const LATE_THRESHOLD_MINUTES = 15;
-
-function toMinutes(value) {
-  if (!value || typeof value !== 'string') return null;
-  const [hours, minutes] = value.split(':').map(Number);
-  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
-  return hours * 60 + minutes;
-}
+import { LATE_THRESHOLD_MINUTES, classifyAttendanceStatus, toMinutes } from '@/lib/attendance-day';
 
 export async function GET(req) {
   const auth = await getAuthContextFromCookies();
@@ -166,10 +158,7 @@ export async function GET(req) {
     });
   } catch (error) {
     console.error('Analytics API error:', error);
-    return NextResponse.json(
-      { ok: false, error: 'Internal server error' },
-      { status: 500 }
-    );
+    return NextResponse.json({ ok: false, error: 'Internal server error' }, { status: 500 });
   }
 }
 
@@ -220,7 +209,8 @@ function calculateMetrics(rows, from, to) {
   });
 
   const totalEmployees = employeeSet.size;
-  const attendanceRate = presentCount > 0 ? (presentCount / (totalEmployees * getDayCount(from, to))) * 100 : 0;
+  const attendanceRate =
+    presentCount > 0 ? (presentCount / (totalEmployees * getDayCount(from, to))) * 100 : 0;
   const punctualityIndex = presentCount > 0 ? (onTimeCount / presentCount) * 100 : 0;
   const avgLateMinutes = lateCount > 0 ? totalLateMinutes / lateCount : 0;
 
@@ -242,7 +232,15 @@ function getDayCount(from, to) {
   return diffDays;
 }
 
-async function calculateBradfordFactors(from, to, groupId, employeeId, allowedGroups, isAdmin, canFilterDeleted) {
+async function calculateBradfordFactors(
+  from,
+  to,
+  groupId,
+  employeeId,
+  allowedGroups,
+  isAdmin,
+  canFilterDeleted
+) {
   let query = `
     SELECT
       k.id AS employee_id,
@@ -325,7 +323,15 @@ function calculateCheckInDistribution(rows) {
   return hourCounts;
 }
 
-async function calculateWeeklyTrend(from, to, groupId, employeeId, allowedGroups, isAdmin, canFilterDeleted) {
+async function calculateWeeklyTrend(
+  from,
+  to,
+  groupId,
+  employeeId,
+  allowedGroups,
+  isAdmin,
+  canFilterDeleted
+) {
   let query = `
     SELECT
       YEARWEEK(sc.tanggal, 1) AS year_week,
@@ -433,26 +439,30 @@ function calculateDepartmentBreakdown(rows) {
     }
   });
 
-  return Array.from(groupMap.values()).map((group) => {
-    const totalEmployees = group.employees.size;
-    const attendanceRate = group.totalScheduled > 0
-      ? Math.round((group.presentDays / group.totalScheduled) * 10000) / 100
-      : 0;
-    const punctualityRate = group.presentDays > 0
-      ? Math.round(((group.presentDays - group.lateDays) / group.presentDays) * 10000) / 100
-      : 0;
+  return Array.from(groupMap.values())
+    .map((group) => {
+      const totalEmployees = group.employees.size;
+      const attendanceRate =
+        group.totalScheduled > 0
+          ? Math.round((group.presentDays / group.totalScheduled) * 10000) / 100
+          : 0;
+      const punctualityRate =
+        group.presentDays > 0
+          ? Math.round(((group.presentDays - group.lateDays) / group.presentDays) * 10000) / 100
+          : 0;
 
-    return {
-      group_id: group.group_id,
-      group_name: group.group_name,
-      totalEmployees,
-      presentDays: group.presentDays,
-      lateDays: group.lateDays,
-      absentDays: group.absentDays,
-      attendanceRate,
-      punctualityRate,
-    };
-  }).sort((a, b) => a.group_name.localeCompare(b.group_name));
+      return {
+        group_id: group.group_id,
+        group_name: group.group_name,
+        totalEmployees,
+        presentDays: group.presentDays,
+        lateDays: group.lateDays,
+        absentDays: group.absentDays,
+        attendanceRate,
+        punctualityRate,
+      };
+    })
+    .sort((a, b) => a.group_name.localeCompare(b.group_name));
 }
 
 function calculateHeatmap(rows, from, to) {
@@ -489,32 +499,19 @@ function calculateHeatmap(rows, from, to) {
 
     if (needsScan) {
       if (row.scan_count > 0) {
-        const scheduledIn = toMinutes(row.jam_masuk);
-        const actualIn = toMinutes(row.masuk);
-        const scheduledOut = toMinutes(row.jam_keluar);
-        const actualOut = toMinutes(row.keluar);
-
-        let isLate = false;
-        let isEarlyLeave = false;
-
-        if (scheduledIn !== null && actualIn !== null) {
-          const lateMinutes = actualIn - scheduledIn;
-          if (lateMinutes > LATE_THRESHOLD_MINUTES) {
-            isLate = true;
-          }
-        }
-
-        const isNextDay = Number(row.next_day ?? 0) === 1;
-        if (scheduledOut !== null && actualOut !== null && !isNextDay) {
-          const earlyMinutes = scheduledOut - actualOut;
-          if (earlyMinutes > LATE_THRESHOLD_MINUTES) {
-            isEarlyLeave = true;
-          }
-        }
-
-        if (isLate) {
+        // Canonical classifier (ADR-0002) translated to the heatmap vocabulary.
+        // NOTE: behavior change for overnight shifts per ADR-0002 (early-leave is
+        // now detected on next_day shifts, which the old inline copy skipped).
+        const canonical = classifyAttendanceStatus({
+          firstScan: row.masuk,
+          lastScan: row.keluar,
+          shiftIn: row.jam_masuk,
+          shiftOut: row.jam_keluar,
+          nextDay: Number(row.next_day ?? 0) === 1,
+        });
+        if (canonical === 'terlambat') {
           status = 'late';
-        } else if (isEarlyLeave) {
+        } else if (canonical === 'pulang_awal') {
           status = 'early_leave';
         } else {
           status = 'present';

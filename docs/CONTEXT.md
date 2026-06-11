@@ -82,6 +82,16 @@ Primary auth code anchors:
 - holiday metadata should stay aligned across tables and exports
 - performance and attendance visibility must respect auth scope and capability checks
 
+### Attendance status vocabulary (canonical)
+
+Single source of truth for computed attendance status (see ADR-0002). The
+classifier is `computeAttendanceDay()` in `lib/attendance-day.js`.
+
+- `computeAttendanceDay` — canonical attendance computation seam (one karyawan x one date -> attendance day). Pure of I/O; overnight (`next_day`) normalization lives in its input contract.
+- `attendance day` — the unit it produces: one karyawan x one date.
+- `Quick Summary row` — canonical export row, a PROJECTION of an attendance day via `toQuickSummaryRow()`. Exports (`lib/export-excel.js`, `lib/export-pdf.js`, `lib/quick-summaries-export.js`) consume the projection, not their own row builders.
+- attendance status set: `normal | terlambat | pulang_awal | tidak_hadir | double_punch`. The `attendance` route's reviewed/persisted `computed_status` (note-driven, `tb_attendance_note`) is a SEPARATE source of truth — see ADR-0003.
+
 ### Machine and scanlog integration
 
 - do not hardcode environment-sensitive endpoints when env fallback already exists
