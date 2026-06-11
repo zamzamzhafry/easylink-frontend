@@ -1,0 +1,17 @@
+# Graphify input scope for easylink-frontend.
+# corpus = analyzable source roots only; vendor/knowledge dirs intentionally omitted.
+inputs:
+  scope: committed
+  corpus:
+    - app
+    - lib
+    - components
+    - hooks
+    - scripts
+    - tests
+    - middleware.ts
+    - layout.jsx
+    - next.config.js
+  exclude:
+    - .obsidian
+    - tailwindcss-docs

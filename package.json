@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/*.test.js\"",
     "migration:v3": "node scripts/migration-v3-orchestrator.mjs",
     "seed:v3:roles": "node scripts/seed-v3-role-fixtures.mjs",
     "qa:tooling": "npx -y chrome-devtools-mcp@latest --help && npx -y next-devtools-mcp@latest --help && npx -y playwright@latest --version",
