@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
-  "branchName": "master",
+  "branchName": "sync/ai-knowledge-2026-06-07",
   "worktreePath": "E:\\Project\\easylink-frontend",
-  "upstream": "origin/master",
-  "mergeBase": "a913762d520878b9a9a7667430790e9724d28c0b",
-  "firstSeenHead": "ba65eda7fe6cdbe436188d413c5b93a81560f88e",
-  "lastSeenHead": "a913762d520878b9a9a7667430790e9724d28c0b",
-  "lastAnalyzedHead": "a913762d520878b9a9a7667430790e9724d28c0b",
+  "upstream": "origin/sync/ai-knowledge-2026-06-07",
+  "mergeBase": "080248cfcd91b5ffd3cedbbef258614c6787d82a",
+  "firstSeenHead": "892dcc6f50cfc9b39f28a37eb3a35332f15cdf58",
+  "lastSeenHead": "892dcc6f50cfc9b39f28a37eb3a35332f15cdf58",
+  "lastAnalyzedHead": "892dcc6f50cfc9b39f28a37eb3a35332f15cdf58",
   "stale": false,
   "staleReason": null,
   "staleSince": null,
   "lifecycleEvent": null,
-  "createdAt": "2026-05-11T06:15:12.341Z",
-  "updatedAt": "2026-06-06T05:29:50.409Z"
+  "createdAt": "2026-06-11T12:12:09.771Z",
+  "updatedAt": "2026-06-11T12:15:08.289Z"
 }
