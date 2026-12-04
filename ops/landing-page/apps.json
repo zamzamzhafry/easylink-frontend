@@ -1,6 +1,6 @@
 [
   {
-    "name": "EasyLink Absensi",
+    "name": "EasyLink HRD",
     "slug": "easylink",
     "description": "Attendance management, scheduling, analytics, biometric sync, and operator admin panel.",
     "href": "http://{{host}}:3000/login",
@@ -8,7 +8,7 @@
     "status_host": "127.0.0.1",
     "status_port": 3000,
     "audience": "Admin & HR operators",
-    "notes": "Next.js 14 · MySQL · Biometric SDK",
+    "notes": "Next.js 15 · MySQL · Biometric SDK",
     "icon": "fingerprint"
   },
   {

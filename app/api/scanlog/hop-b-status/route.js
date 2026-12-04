@@ -1,4 +1,5 @@
 import { buildHopBStatusResponse } from '@/lib/hop-b-status.js';
+import { getAuthContextFromCookies } from '@/lib/auth-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,14 @@ function jsonResponse(body, status) {
 }
 
 export async function GET() {
+  const auth = await getAuthContextFromCookies();
+  if (!auth) {
+    return jsonResponse({ status: 'error', code: 'AUTH_REQUIRED', message: 'Unauthorized' }, 401);
+  }
+  if (!auth.is_admin) {
+    return jsonResponse({ status: 'error', code: 'FORBIDDEN', message: 'Admin only' }, 403);
+  }
+
   try {
     const payload = await buildHopBStatusResponse();
     return jsonResponse(payload, 200);
@@ -22,7 +31,7 @@ export async function GET() {
         code: 'STATUS_QUERY_FAILED',
         message: 'Failed to read HOP B ingest status',
       },
-      500,
+      500
     );
   }
 }

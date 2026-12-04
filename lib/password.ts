@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 
 const BCRYPT_ROUNDS = 12;
 const BCRYPT_PREFIX = '$2a$';
@@ -23,7 +24,8 @@ export async function verifyPassword(
   const stored = String(storedHash ?? '').trim();
   const typed = String(input ?? '').trim();
 
-  if (!stored && !typed) return { valid: true, needsRehash: false };
+  // An account with no stored credential must never authenticate, and an empty
+  // password is never acceptable.
   if (!stored || !typed) return { valid: false, needsRehash: false };
 
   if (isBcryptHash(stored)) {
@@ -31,7 +33,10 @@ export async function verifyPassword(
     return { valid, needsRehash: false };
   }
 
-  // Legacy plaintext comparison (migration path)
-  const valid = stored === typed;
+  // Legacy plaintext comparison (migration path), constant-time to avoid
+  // leaking the stored value through response timing.
+  const storedBuf = Buffer.from(stored, 'utf8');
+  const typedBuf = Buffer.from(typed, 'utf8');
+  const valid = storedBuf.length === typedBuf.length && crypto.timingSafeEqual(storedBuf, typedBuf);
   return { valid, needsRehash: valid };
 }

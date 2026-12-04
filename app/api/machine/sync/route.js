@@ -32,12 +32,17 @@ const ALL_ACTIONS = [...ALLOWED_ACTIONS, ...DANGER_ACTIONS];
 
 async function callPhp(action, { machine, method = 'GET', body, query = '' } = {}) {
   const params = new URLSearchParams();
-  params.set('action', action);
-  if (machine) params.set('machine', String(machine));
   if (query) {
     const extra = new URLSearchParams(query);
-    for (const [k, v] of extra) params.set(k, v);
+    for (const [k, v] of extra) {
+      // `action` and `machine` are authoritative and must not be overridable
+      // by caller-supplied extra query params.
+      if (k === 'action' || k === 'machine') continue;
+      params.set(k, v);
+    }
   }
+  params.set('action', action);
+  if (machine) params.set('machine', String(machine));
 
   const url = `${PHP_BRIDGE_URL}/?${params.toString()}`;
   const opts = { method, headers: {} };
@@ -77,6 +82,7 @@ async function callPhp(action, { machine, method = 'GET', body, query = '' } = {
 export async function GET(request) {
   const auth = await getAuthContextFromCookies();
   if (!auth) return unauthorizedResponse();
+  if (!auth.is_admin) return forbiddenResponse('Admin only');
 
   const url = new URL(request.url);
   const action = String(url.searchParams.get('action') || '').trim();
@@ -90,13 +96,13 @@ export async function GET(request) {
   }
 
   if (DANGER_ACTIONS.includes(action)) {
-    return NextResponse.json(
-      { ok: false, error: 'Danger actions require POST' },
-      { status: 405 }
-    );
+    return NextResponse.json({ ok: false, error: 'Danger actions require POST' }, { status: 405 });
   }
 
-  const query = url.searchParams.get('limit') ? `limit=${url.searchParams.get('limit')}` : '';
+  const limitRaw = url.searchParams.get('limit');
+  const limitParsed = Number.parseInt(String(limitRaw ?? ''), 10);
+  const query =
+    Number.isFinite(limitParsed) && limitParsed > 0 ? `limit=${Math.min(limitParsed, 10000)}` : '';
   const result = await callPhp(action, { machine, query });
   return NextResponse.json(result.data, { status: result.status === 200 ? 200 : result.status });
 }

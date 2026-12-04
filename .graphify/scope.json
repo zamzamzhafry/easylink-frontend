@@ -1,16 +1,16 @@
 {
-  "requested_mode": "committed",
+  "requested_mode": "auto",
   "resolved_mode": "committed",
-  "source": "cli",
+  "source": "default-auto",
   "root": ".",
   "git_root": ".",
-  "head": "892dcc6f50cfc9b39f28a37eb3a35332f15cdf58",
-  "candidate_count": 739,
+  "head": "1d63824820e542b5a9faff476310ad3da41b3e21",
+  "candidate_count": 649,
   "included_count": 375,
-  "excluded_untracked_count": 1,
-  "excluded_ignored_count": 36900,
+  "excluded_untracked_count": 3,
+  "excluded_ignored_count": 38745,
   "excluded_sensitive_count": 4,
-  "missing_committed_count": 92,
+  "missing_committed_count": 1,
   "warnings": [],
   "recommendation": "Use --scope all or graphify.yaml inputs.corpus for a knowledge-base folder."
 }

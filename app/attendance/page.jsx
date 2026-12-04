@@ -17,7 +17,6 @@ import {
   countAnomalies,
   endOfRange,
   isoDate,
-
   startOfRange,
 } from '@/lib/attendance-helpers';
 import {
@@ -30,6 +29,12 @@ import {
 } from '@/lib/quick-summaries-export';
 import { requestJson } from '@/lib/request-json';
 import { getUIText } from '@/lib/localization/ui-texts';
+import {
+  addWorksheetRows,
+  createExcelWorkbook,
+  downloadExcelWorkbook,
+  uniqueWorksheetName,
+} from '@/lib/excel-export';
 
 import { PAGE_SIZE_OPTIONS } from '@/lib/constants';
 import useAuthSession from '@/hooks/use-auth-session';
@@ -281,7 +286,9 @@ export default function AttendancePage() {
             : null,
       });
       setInteractiveReport(
-        !Array.isArray(data) && data?.interactive_report && typeof data.interactive_report === 'object'
+        !Array.isArray(data) &&
+          data?.interactive_report &&
+          typeof data.interactive_report === 'object'
           ? {
               filters: data.interactive_report.filters || null,
               series: {
@@ -712,10 +719,7 @@ export default function AttendancePage() {
     );
   }, [interactiveReport]);
 
-  const barMax = useMemo(
-    () => Math.max(...barRows.map((row) => row.value), 1),
-    [barRows]
-  );
+  const barMax = useMemo(() => Math.max(...barRows.map((row) => row.value), 1), [barRows]);
 
   const barHasUniformTarget = useMemo(() => {
     const targets = barRows
@@ -732,7 +736,8 @@ export default function AttendancePage() {
   }, [barRows, barHasUniformTarget]);
 
   const drilldownRows = useMemo(
-    () => (Array.isArray(interactiveReport?.drilldown?.rows) ? interactiveReport.drilldown.rows : []),
+    () =>
+      Array.isArray(interactiveReport?.drilldown?.rows) ? interactiveReport.drilldown.rows : [],
     [interactiveReport]
   );
 
@@ -896,81 +901,61 @@ export default function AttendancePage() {
       link.click();
       URL.revokeObjectURL(link.href);
     } catch (error) {
-      warning(error.message || t('reportPage.errors.fetchFailed'), t('reportPage.errors.requestFailed'));
+      warning(
+        error.message || t('reportPage.errors.fetchFailed'),
+        t('reportPage.errors.requestFailed')
+      );
     }
   };
 
   const exportExcel = async () => {
-    const XLSX = await import('xlsx');
-    const isQuickTab = activeTab === 'quick_summaries';
-    const ungroupedLabel = t('attendancePage.print.allGroupsFallback') || 'Ungrouped';
-
-    if (!isQuickTab) {
-      const workbook = XLSX.utils.book_new();
-
-      const infoRows = [
-        [t('attendancePage.print.title') || 'Attendance Summary'],
-        [`${t('attendancePage.print.dateRangeLabel') || 'Date Range'}: ${from} — ${to}`],
-        [],
-      ];
-      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(infoRows), 'Info');
-
-      const groupBuckets = new Map();
-      const ungrouped = [];
-      for (const row of filteredSummaryRows) {
-        const gName = String(row.nama_group || '').trim();
-        if (gName) {
-          if (!groupBuckets.has(gName)) groupBuckets.set(gName, []);
-          groupBuckets.get(gName).push(row);
-        } else {
-          ungrouped.push(row);
-        }
-      }
-
-      for (const [gName, gRows] of groupBuckets) {
-        const ws = XLSX.utils.json_to_sheet(gRows);
-        XLSX.utils.book_append_sheet(workbook, ws, sanitizeExcelSheetName(gName));
-      }
-      if (ungrouped.length > 0) {
-        XLSX.utils.book_append_sheet(
-          workbook,
-          XLSX.utils.json_to_sheet(ungrouped),
-          sanitizeExcelSheetName(ungroupedLabel, 'Ungrouped')
-        );
-      }
-      if (groupBuckets.size === 0 && ungrouped.length === 0) {
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['No data']]), 'Attendance');
-      }
-
-      XLSX.writeFile(workbook, `absensi_${from}_${to}.xlsx`);
-      return;
-    }
-
     try {
+      const workbook = await createExcelWorkbook();
+      const isQuickTab = activeTab === 'quick_summaries';
+      const ungroupedLabel = t('attendancePage.print.allGroupsFallback') || 'Ungrouped';
+
+      if (!isQuickTab) {
+        const groupBuckets = new Map();
+        for (const row of filteredSummaryRows) {
+          const groupName = String(row.nama_group || '').trim() || ungroupedLabel;
+          if (!groupBuckets.has(groupName)) groupBuckets.set(groupName, []);
+          groupBuckets.get(groupName).push(row);
+        }
+
+        if (groupBuckets.size === 0) {
+          addWorksheetRows(workbook, 'Attendance', [['No data']], { autoFilter: false });
+        } else {
+          for (const [groupName, rows] of groupBuckets) {
+            const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+            const values = rows.map((row) => columns.map((key) => row[key] ?? ''));
+            addWorksheetRows(workbook, groupName, [columns, ...values]);
+          }
+        }
+
+        await downloadExcelWorkbook(workbook, `absensi_${from}_${to}.xlsx`);
+        return;
+      }
+
       const scope = quickSummaryExportScope;
       const quickData = await loadQuickSummaryExportData(scope);
       const columns = buildQuickSummaryColumns(quickData.dates);
       const headerRow = columns.map((column) => column.label);
-      const workbook = XLSX.utils.book_new();
-
-      const infoRows = [
-        ...buildQuickSummariesMetadataRows(
-          {
-            reportTitle: t('attendancePage.tabs.quick_summaries'),
-            from: quickData.from,
-            to: quickData.to,
-            groupLabel: quickSummaryScopeLabel,
+      const infoRows = buildQuickSummariesMetadataRows(
+        {
+          reportTitle: t('attendancePage.tabs.quick_summaries'),
+          from: quickData.from,
+          to: quickData.to,
+          groupLabel: quickSummaryScopeLabel,
+        },
+        {
+          labels: {
+            report: t('attendancePage.print.title'),
+            dateRange: t('attendancePage.print.dateRangeLabel'),
+            group: t('attendancePage.print.groupLabel'),
           },
-          {
-            labels: {
-              report: t('attendancePage.print.title'),
-              dateRange: t('attendancePage.print.dateRangeLabel'),
-              group: t('attendancePage.print.groupLabel'),
-            },
-          }
-        ),
-      ];
-      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(infoRows), 'Info');
+        }
+      );
+      addWorksheetRows(workbook, 'Info', infoRows, { autoFilter: false });
 
       const groupBuckets = splitQuickSummaryRowsByGroup(quickData.rows, {
         emptyGroupLabel: ungroupedLabel,
@@ -984,23 +969,25 @@ export default function AttendancePage() {
             emptyCellLabel: '-',
           }),
         ];
-        const ws = XLSX.utils.aoa_to_sheet(sheetRows);
-        XLSX.utils.book_append_sheet(
+        addWorksheetRows(
           workbook,
-          ws,
-          sanitizeExcelSheetName(bucket.groupName, 'Ungrouped')
+          uniqueWorksheetName(workbook, sanitizeExcelSheetName(bucket.groupName, 'Ungrouped')),
+          sheetRows
         );
       }
       if (groupBuckets.length === 0) {
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headerRow, ['No data']]), 'Quick');
+        addWorksheetRows(workbook, 'Quick', [headerRow, ['No data']]);
       }
 
-      XLSX.writeFile(
+      await downloadExcelWorkbook(
         workbook,
         `quick_summaries_${quickData.from}_${quickData.to}${scope === 'all' ? '_all_groups' : ''}.xlsx`
       );
     } catch (error) {
-      warning(error.message || t('reportPage.errors.fetchFailed'), t('reportPage.errors.requestFailed'));
+      warning(
+        error.message || t('reportPage.errors.fetchFailed'),
+        t('reportPage.errors.requestFailed')
+      );
     }
   };
 
@@ -1198,7 +1185,13 @@ export default function AttendancePage() {
           <Button type="button" onClick={exportCsv} variant="soft" tone="primary" size="sm">
             <Download className="h-4 w-4" /> {t('attendancePage.actions.exportCsv')}
           </Button>
-          <Button type="button" onClick={printCurrentTab} variant="outline" tone="neutral" size="sm">
+          <Button
+            type="button"
+            onClick={printCurrentTab}
+            variant="outline"
+            tone="neutral"
+            size="sm"
+          >
             <Printer className="h-4 w-4" /> {t('attendancePage.actions.printPdf')}
           </Button>
           {activeTab === 'quick_summaries' && (
@@ -1263,26 +1256,35 @@ export default function AttendancePage() {
         refreshDisabled={loading || quickSummariesLoading}
       />
 
-
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section className="ui-card-shell p-4">
           <div className="mb-4 flex items-center gap-2">
             <PieChart className="h-4 w-4 text-cyan-300" />
-            <h2 className="text-sm font-semibold text-foreground">{t('attendancePage.interactive.pieTitle')}</h2>
+            <h2 className="text-sm font-semibold text-foreground">
+              {t('attendancePage.interactive.pieTitle')}
+            </h2>
           </div>
           <div className="grid gap-4 sm:grid-cols-[180px,1fr] sm:items-center">
-            <div className="relative mx-auto h-40 w-40" aria-label={t('attendancePage.interactive.pieTitle')} role="img">
+            <div
+              className="relative mx-auto h-40 w-40"
+              aria-label={t('attendancePage.interactive.pieTitle')}
+              role="img"
+            >
               <SvgPieChart data={pieSeries} onSegmentClick={handlePieClick} size={160} />
               <div className="pointer-events-none absolute inset-0 m-auto flex h-24 w-24 items-center justify-center rounded-full border border-border bg-background text-center">
                 <div>
-                  <p className="text-[10px] uppercase tracking-widest text-muted-foreground">{t('attendancePage.interactive.pieRowsLabel')}</p>
+                  <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                    {t('attendancePage.interactive.pieRowsLabel')}
+                  </p>
                   <p className="font-mono text-xl font-bold text-foreground">{pieTotal}</p>
                 </div>
               </div>
             </div>
             <div className="space-y-2">
               {pieSeries.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t('attendancePage.interactive.pieEmpty')}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t('attendancePage.interactive.pieEmpty')}
+                </p>
               ) : (
                 pieSeries.map((item) => {
                   const isSelected = drilldownState.status === item.key;
@@ -1295,7 +1297,10 @@ export default function AttendancePage() {
                       className={`ui-card-muted flex w-full items-center justify-between px-3 py-2 text-xs text-left transition ${isSelected ? 'ring-1 ring-border' : ''} ${isFaded ? 'opacity-40' : 'opacity-100'}`}
                     >
                       <span className="flex items-center gap-2 text-foreground">
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: item.color }}
+                        />
                         {String(item.label || item.key)}
                       </span>
                       <span className="font-mono text-sm text-foreground">{item.value}</span>
@@ -1311,10 +1316,16 @@ export default function AttendancePage() {
           <div className="mb-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <BarChart3 className="h-4 w-4 text-cyan-300" />
-              <h2 className="text-sm font-semibold text-foreground">{t('attendancePage.interactive.barTitle')}</h2>
+              <h2 className="text-sm font-semibold text-foreground">
+                {t('attendancePage.interactive.barTitle')}
+              </h2>
             </div>
             {(drilldownState.status || drilldownState.group) && (
-              <button type="button" onClick={clearDrilldownFilters} className="ui-btn-secondary min-h-0 px-2 py-1 text-xs">
+              <button
+                type="button"
+                onClick={clearDrilldownFilters}
+                className="ui-btn-secondary min-h-0 px-2 py-1 text-xs"
+              >
                 {t('attendancePage.interactive.clearDrilldown')}
               </button>
             )}
@@ -1328,13 +1339,18 @@ export default function AttendancePage() {
               />
             </div>
             {barRows.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{t('attendancePage.interactive.barEmpty')}</p>
+              <p className="text-xs text-muted-foreground">
+                {t('attendancePage.interactive.barEmpty')}
+              </p>
             ) : (
               barRows.map((row) => {
                 const isSelected = drilldownState.group === row.label;
                 const isFaded = drilldownState.group && drilldownState.group !== row.label;
                 const minimumHours = toSafeNumber(row?.prediction_context?.minimum_hours);
-                const targetPct = row.value > 0 && minimumHours > 0 ? Math.min(100, (minimumHours / row.value) * 100) : 0;
+                const targetPct =
+                  row.value > 0 && minimumHours > 0
+                    ? Math.min(100, (minimumHours / row.value) * 100)
+                    : 0;
                 return (
                   <button
                     key={row.id}
@@ -1347,12 +1363,20 @@ export default function AttendancePage() {
                       <span className="font-mono text-foreground">{row.value}</span>
                     </div>
                     <div className="relative h-2 overflow-hidden rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-cyan-400/70" style={{ width: `${barMax > 0 ? Math.min(100, (row.value / barMax) * 100) : 0}%` }} />
+                      <div
+                        className="h-full rounded-full bg-cyan-400/70"
+                        style={{
+                          width: `${barMax > 0 ? Math.min(100, (row.value / barMax) * 100) : 0}%`,
+                        }}
+                      />
                       {targetPct > 0 && (
                         <span
                           className="absolute inset-y-0 w-px bg-amber-300"
                           style={{ left: `${targetPct}%` }}
-                          title={t('attendancePage.interactive.targetTooltip').replace('{{hours}}', String(minimumHours))}
+                          title={t('attendancePage.interactive.targetTooltip').replace(
+                            '{{hours}}',
+                            String(minimumHours)
+                          )}
                         />
                       )}
                     </div>
@@ -1362,7 +1386,9 @@ export default function AttendancePage() {
                       <span>{minimumHours > 0 ? `${minimumHours}h` : '-'}</span>
                       <span>·</span>
                       <span>{row?.prediction_context?.target_source || '-'}</span>
-                      {row?.prediction_context?.has_mixed_targets ? <span>· {t('attendancePage.interactive.mixedTarget')}</span> : null}
+                      {row?.prediction_context?.has_mixed_targets ? (
+                        <span>· {t('attendancePage.interactive.mixedTarget')}</span>
+                      ) : null}
                     </div>
                   </button>
                 );
@@ -1448,7 +1474,9 @@ export default function AttendancePage() {
                 {isAdmin && (
                   <>
                     <div className="ui-card-muted p-2">
-                      <p className="text-muted-foreground">{t('attendancePage.roleScope.reviewed')}</p>
+                      <p className="text-muted-foreground">
+                        {t('attendancePage.roleScope.reviewed')}
+                      </p>
                       <p className="mt-1 font-mono text-emerald-300">
                         {toSafeNumber(roleScopeSummary.cumulative.reviewed_days)}
                       </p>
@@ -1489,18 +1517,30 @@ export default function AttendancePage() {
             </h2>
             {isLeader && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <Link href="/schedule" className="ui-card-muted p-3 transition-colors hover:border-[hsl(var(--primary)/0.3)] hover:bg-[hsl(var(--primary)/0.05)]">
+                <Link
+                  href="/schedule"
+                  className="ui-card-muted p-3 transition-colors hover:border-[hsl(var(--primary)/0.3)] hover:bg-[hsl(var(--primary)/0.05)]"
+                >
                   <p className="text-[11px] uppercase tracking-wide text-[hsl(var(--primary))]">
                     {t('attendancePage.header.label')}
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">{t('attendancePage.schedulePlanning.currentMonthTitle')}</p>
+                  <p className="mt-1 text-sm font-semibold text-foreground">
+                    {t('attendancePage.schedulePlanning.currentMonthTitle')}
+                  </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {t('attendancePage.schedulePlanning.currentMonthDesc')}
                   </p>
                 </Link>
-                <Link href="/schedule?month=next" className="ui-card-muted p-3 transition-colors hover:border-sky-400/30 hover:bg-sky-500/5">
-                  <p className="text-[11px] uppercase tracking-wide text-sky-300">{t('attendancePage.schedulePlanning.upcomingMonthEyebrow')}</p>
-                  <p className="mt-1 text-sm font-semibold text-foreground">{t('attendancePage.schedulePlanning.nextMonthTitle')}</p>
+                <Link
+                  href="/schedule?month=next"
+                  className="ui-card-muted p-3 transition-colors hover:border-sky-400/30 hover:bg-sky-500/5"
+                >
+                  <p className="text-[11px] uppercase tracking-wide text-sky-300">
+                    {t('attendancePage.schedulePlanning.upcomingMonthEyebrow')}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-foreground">
+                    {t('attendancePage.schedulePlanning.nextMonthTitle')}
+                  </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {t('attendancePage.schedulePlanning.nextMonthDesc')}
                   </p>
@@ -1575,44 +1615,95 @@ export default function AttendancePage() {
           <section className="ui-card-shell p-4">
             <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold text-foreground">{t('attendancePage.interactive.drilldownHeading')}</h2>
+                <h2 className="text-sm font-semibold text-foreground">
+                  {t('attendancePage.interactive.drilldownHeading')}
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   {t('attendancePage.interactive.drilldownShowing')
                     .replace('{{count}}', String(drilldownRows.length))
-                    .replace('{{total}}', String(toSafeNumber(interactiveReport?.drilldown?.total || drilldownRows.length)))}
+                    .replace(
+                      '{{total}}',
+                      String(
+                        toSafeNumber(interactiveReport?.drilldown?.total || drilldownRows.length)
+                      )
+                    )}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-                {drilldownState.status ? <span className="ui-card-muted px-2 py-1">{t('attendancePage.interactive.drilldownStatus').replace('{{value}}', drilldownState.status)}</span> : null}
-                {drilldownState.group ? <span className="ui-card-muted px-2 py-1">{t('attendancePage.interactive.drilldownGroup').replace('{{value}}', drilldownState.group)}</span> : null}
+                {drilldownState.status ? (
+                  <span className="ui-card-muted px-2 py-1">
+                    {t('attendancePage.interactive.drilldownStatus').replace(
+                      '{{value}}',
+                      drilldownState.status
+                    )}
+                  </span>
+                ) : null}
+                {drilldownState.group ? (
+                  <span className="ui-card-muted px-2 py-1">
+                    {t('attendancePage.interactive.drilldownGroup').replace(
+                      '{{value}}',
+                      drilldownState.group
+                    )}
+                  </span>
+                ) : null}
               </div>
             </div>
             {drilldownRows.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{t('attendancePage.interactive.drilldownEmpty')}</p>
+              <p className="text-xs text-muted-foreground">
+                {t('attendancePage.interactive.drilldownEmpty')}
+              </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-foreground">
                   <thead>
                     <tr className="ui-table-head text-left">
-                      <th className="table-head-cell whitespace-nowrap px-4 py-3">{t('attendancePage.interactive.colDate')}</th>
-                      <th className="table-head-cell whitespace-nowrap px-4 py-3">{t('attendancePage.interactive.colEmployee')}</th>
-                      <th className="table-head-cell whitespace-nowrap px-4 py-3">{t('attendancePage.interactive.colGroup')}</th>
-                      <th className="table-head-cell whitespace-nowrap px-4 py-3">{t('attendancePage.interactive.colStatus')}</th>
-                      <th className="table-head-cell whitespace-nowrap px-4 py-3">{t('attendancePage.interactive.colSchedule')}</th>
-                      <th className="table-head-cell whitespace-nowrap px-4 py-3">{t('attendancePage.interactive.colActual')}</th>
-                      <th className="table-head-cell whitespace-nowrap px-4 py-3">{t('attendancePage.interactive.colScans')}</th>
+                      <th className="table-head-cell whitespace-nowrap px-4 py-3">
+                        {t('attendancePage.interactive.colDate')}
+                      </th>
+                      <th className="table-head-cell whitespace-nowrap px-4 py-3">
+                        {t('attendancePage.interactive.colEmployee')}
+                      </th>
+                      <th className="table-head-cell whitespace-nowrap px-4 py-3">
+                        {t('attendancePage.interactive.colGroup')}
+                      </th>
+                      <th className="table-head-cell whitespace-nowrap px-4 py-3">
+                        {t('attendancePage.interactive.colStatus')}
+                      </th>
+                      <th className="table-head-cell whitespace-nowrap px-4 py-3">
+                        {t('attendancePage.interactive.colSchedule')}
+                      </th>
+                      <th className="table-head-cell whitespace-nowrap px-4 py-3">
+                        {t('attendancePage.interactive.colActual')}
+                      </th>
+                      <th className="table-head-cell whitespace-nowrap px-4 py-3">
+                        {t('attendancePage.interactive.colScans')}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/70">
                     {drilldownRows.map((row, index) => (
                       <tr key={`${row.employee}-${row.date}-${index}`} className="ui-table-row">
-                        <td className="px-4 py-3 font-mono text-xs text-foreground">{String(row.date || '-')}</td>
-                        <td className="px-4 py-3 text-xs text-foreground">{String(row.employee || '-')}</td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">{String(row.group || '-')}</td>
-                        <td className="px-4 py-3 text-xs text-foreground">{String(row.status || '-')}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{String(row.schedule || '-')}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{String(row.actual || '-')}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-foreground">{toSafeNumber(row.scans)}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-foreground">
+                          {String(row.date || '-')}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-foreground">
+                          {String(row.employee || '-')}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-muted-foreground">
+                          {String(row.group || '-')}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-foreground">
+                          {String(row.status || '-')}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                          {String(row.schedule || '-')}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                          {String(row.actual || '-')}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-foreground">
+                          {toSafeNumber(row.scans)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1644,7 +1735,9 @@ export default function AttendancePage() {
                 {t('attendancePage.quickSummaries.description')}
               </p>
             </div>
-            <span className="font-mono text-xs text-muted-foreground">{quickSummaryRangeLabel}</span>
+            <span className="font-mono text-xs text-muted-foreground">
+              {quickSummaryRangeLabel}
+            </span>
           </div>
           <QuickSummariesTable
             loading={quickSummariesLoading}

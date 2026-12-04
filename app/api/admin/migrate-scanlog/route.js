@@ -33,7 +33,7 @@ export async function POST() {
       return NextResponse.json({
         ok: true,
         message: 'Migration successful',
-        rowsAffected: result.affectedRows
+        rowsAffected: result.affectedRows,
       });
     } catch (dbError) {
       await connection.rollback();
@@ -42,9 +42,6 @@ export async function POST() {
     }
   } catch (error) {
     console.error('Migration error:', error);
-    return NextResponse.json(
-      { ok: false, error: error.message || 'Failed to migrate scanlogs' },
-      { status: 500 }
-    );
+    return NextResponse.json({ ok: false, error: 'Failed to migrate scanlogs' }, { status: 500 });
   }
 }

@@ -14,14 +14,28 @@ import {
 
 const SESSION_COOKIE = 'easylink_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12h
-const SECRET = (() => {
-  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+
+// Resolved lazily on first signing/verification rather than at module load.
+// Route modules are imported during `next build` page-data collection where
+// AUTH_SECRET is typically absent; evaluating eagerly failed the build even
+// though no token is signed at build time. The production guard still throws
+// before any token is produced or verified.
+let cachedSecret: string | null = null;
+
+function getSecret(): string {
+  if (cachedSecret !== null) return cachedSecret;
+
+  if (process.env.AUTH_SECRET) {
+    cachedSecret = process.env.AUTH_SECRET;
+    return cachedSecret;
+  }
   if (process.env.NODE_ENV === 'production') {
     throw new Error('AUTH_SECRET env var is required in production');
   }
   console.warn('[auth-session] AUTH_SECRET not set — using insecure dev-only fallback');
-  return 'dev-only-insecure-fallback';
-})();
+  cachedSecret = 'dev-only-insecure-fallback';
+  return cachedSecret;
+}
 const AUTH_ACCOUNT_TABLE = 'auth_accounts';
 const AUTH_ACCOUNT_SCOPE_TABLE = 'auth_account_group_scope';
 
@@ -245,7 +259,7 @@ function safeBase64UrlDecode(value: string) {
 }
 
 function sign(raw: string) {
-  return crypto.createHmac('sha256', SECRET).update(raw).digest('base64url');
+  return crypto.createHmac('sha256', getSecret()).update(raw).digest('base64url');
 }
 
 function encodeSession(payload: SessionPayload) {
@@ -283,7 +297,11 @@ function decodeSession(token?: string | null): SessionPayload | null {
           ? 'legacy_pin'
           : undefined;
 
-    if (normalizedSubjectType && inferredSubjectType && normalizedSubjectType !== inferredSubjectType) {
+    if (
+      normalizedSubjectType &&
+      inferredSubjectType &&
+      normalizedSubjectType !== inferredSubjectType
+    ) {
       logSubjectTypeMismatch(inferredSubjectType, normalizedSubjectType);
     }
 
@@ -427,9 +445,7 @@ export async function createAuthContextByLoginId(
          ORDER BY g.nama_group ASC, s.group_id ASC`,
         [account.id]
       );
-      const groupRows = Array.isArray(groupRowsRaw)
-        ? (groupRowsRaw as AccountGroupScopeRow[])
-        : [];
+      const groupRows = Array.isArray(groupRowsRaw) ? (groupRowsRaw as AccountGroupScopeRow[]) : [];
       groups = buildScopedGroupAccess(groupRows, roleKey);
     }
 
@@ -607,11 +623,10 @@ export async function createAuthContextByPin(pin: string): Promise<AuthContext |
 
   // Check if employee is still active (guard against stale privilege escalation)
   if (await hasTable('tb_karyawan')) {
-    const [empRows] = await pool.query(
-      'SELECT isDeleted FROM tb_karyawan WHERE pin = ? LIMIT 1',
-      [pin]
-    );
-    const emp = Array.isArray(empRows) ? empRows[0] as any : null;
+    const [empRows] = await pool.query('SELECT isDeleted FROM tb_karyawan WHERE pin = ? LIMIT 1', [
+      pin,
+    ]);
+    const emp = Array.isArray(empRows) ? (empRows[0] as any) : null;
     if (emp && Number(emp.isDeleted) === 1) {
       console.warn('[auth-session] PIN fallback blocked: employee deleted, pin:', pin);
       return null;
@@ -673,7 +688,8 @@ export async function createAuthContextByPin(pin: string): Promise<AuthContext |
 }
 
 export async function getAuthContextFromCookies(): Promise<AuthContext | null> {
-  const token = cookies().get(SESSION_COOKIE)?.value;
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
   const payload = decodeSession(token);
   if (!payload) return null;
 
@@ -731,7 +747,9 @@ export function setAuthCookie(
     payload_format: 'canonical',
   });
   const forwardedProto = String(request?.headers?.get?.('x-forwarded-proto') ?? '').trim();
-  const requestProtocol = String(request?.nextUrl?.protocol ?? '').trim().replace(/:$/, '');
+  const requestProtocol = String(request?.nextUrl?.protocol ?? '')
+    .trim()
+    .replace(/:$/, '');
   const envForcesInsecure = process.env.ALLOW_INSECURE_COOKIES === 'true';
   const secure = envForcesInsecure
     ? false
@@ -753,7 +771,9 @@ export function setAuthCookie(
 
 export function clearAuthCookie(response: NextResponse, request: any = null) {
   const forwardedProto = String(request?.headers?.get?.('x-forwarded-proto') ?? '').trim();
-  const requestProtocol = String(request?.nextUrl?.protocol ?? '').trim().replace(/:$/, '');
+  const requestProtocol = String(request?.nextUrl?.protocol ?? '')
+    .trim()
+    .replace(/:$/, '');
   const envForcesInsecure = process.env.ALLOW_INSECURE_COOKIES === 'true';
   const secure = envForcesInsecure
     ? false
@@ -773,13 +793,6 @@ export function clearAuthCookie(response: NextResponse, request: any = null) {
   });
 }
 
-export function verifyPlainPassword(stored: string | null | undefined, input: string) {
-  const dbValue = String(stored ?? '').trim();
-  const typed = String(input ?? '').trim();
-  if (!dbValue && !typed) return true;
-  return dbValue === typed;
-}
-
 export function isAllowedGroup(
   auth: AuthContext,
   groupId: number,
@@ -791,7 +804,6 @@ export function isAllowedGroup(
   if (capability === 'leader') return group.is_leader;
   return capability === 'schedule' ? group.can_schedule : group.can_dashboard;
 }
-
 
 export function getRoleDisplayLabel(auth: AuthContext): string {
   if (auth.is_admin) return 'Admin';

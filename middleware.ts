@@ -10,6 +10,7 @@ const rateLimitStore = new Map<string, RateLimitEntry>();
 const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
 const RATE_LIMIT_MAX_AUTH = 30; // max 30 auth attempts per minute
 const RATE_LIMIT_MAX_API = 120; // max 120 API calls per minute
+const RATE_LIMIT_MAX_ENTRIES = 10_000; // hard cap so the map cannot grow unbounded
 
 function getClientIp(request: NextRequest): string {
   return (
@@ -19,8 +20,35 @@ function getClientIp(request: NextRequest): string {
   );
 }
 
+// Opportunistic sweep of expired entries. The Edge runtime does not support
+// long-lived module-scope timers, so cleanup is amortized across requests
+// instead of relying on setInterval.
+let lastSweepAt = 0;
+
+function sweepExpired(now: number): void {
+  if (now - lastSweepAt < RATE_LIMIT_WINDOW_MS) return;
+  lastSweepAt = now;
+
+  for (const [key, entry] of rateLimitStore) {
+    if (now > entry.resetAt) rateLimitStore.delete(key);
+  }
+
+  // If a burst of unique IPs still leaves the map oversized, drop the oldest
+  // entries to bound memory.
+  if (rateLimitStore.size > RATE_LIMIT_MAX_ENTRIES) {
+    const excess = rateLimitStore.size - RATE_LIMIT_MAX_ENTRIES;
+    let removed = 0;
+    for (const key of rateLimitStore.keys()) {
+      rateLimitStore.delete(key);
+      if (++removed >= excess) break;
+    }
+  }
+}
+
 function isRateLimited(key: string, maxRequests: number): boolean {
   const now = Date.now();
+  sweepExpired(now);
+
   const entry = rateLimitStore.get(key);
 
   if (!entry || now > entry.resetAt) {
@@ -31,16 +59,6 @@ function isRateLimited(key: string, maxRequests: number): boolean {
   entry.count++;
   return entry.count > maxRequests;
 }
-
-// Periodic cleanup to prevent memory leak (every 5 minutes)
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, entry] of rateLimitStore) {
-    if (now > entry.resetAt) {
-      rateLimitStore.delete(key);
-    }
-  }
-}, 5 * 60_000);
 
 // ─── Security Headers ────────────────────────────────────────────────────────
 
@@ -63,16 +81,34 @@ function isValidOrigin(request: NextRequest): boolean {
   const origin = request.headers.get('origin');
   const host = request.headers.get('host');
 
-  // No origin header (same-origin requests from some browsers, or non-browser clients)
-  if (!origin) return true;
-
-  // Compare origin host with request host
-  try {
-    const originUrl = new URL(origin);
-    return originUrl.host === host;
-  } catch {
-    return false;
+  if (origin) {
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
   }
+
+  // No Origin header. Modern browsers still send Sec-Fetch-Site, so use it to
+  // reject cross-site form posts that omit Origin.
+  const secFetchSite = request.headers.get('sec-fetch-site');
+  if (secFetchSite) {
+    return secFetchSite === 'same-origin' || secFetchSite === 'none';
+  }
+
+  // Fall back to Referer for older browsers before allowing the request.
+  const referer = request.headers.get('referer');
+  if (referer) {
+    try {
+      return new URL(referer).host === host;
+    } catch {
+      return false;
+    }
+  }
+
+  // Non-browser client (e.g. server-to-server ingest), which authenticates via
+  // bearer token rather than cookies.
+  return true;
 }
 
 // ─── Middleware ───────────────────────────────────────────────────────────────
@@ -104,10 +140,10 @@ export function middleware(request: NextRequest) {
 
     // ── CSRF origin validation for mutating API requests ──
     if (MUTATING_METHODS.has(request.method) && !isValidOrigin(request)) {
-      return new NextResponse(
-        JSON.stringify({ ok: false, error: 'Invalid request origin.' }),
-        { status: 403, headers: { 'Content-Type': 'application/json' } }
-      );
+      return new NextResponse(JSON.stringify({ ok: false, error: 'Invalid request origin.' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
   }
 

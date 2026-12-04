@@ -7,7 +7,7 @@ const sans = DM_Sans({ subsets: ['latin'], variable: '--font-sans' });
 const mono = DM_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono' });
 
 export const metadata = {
-  title: 'EasyLink Absensi',
+  title: 'EasyLink HRD',
   description: 'Attendance management for EasyLink biometric devices',
 };
 

@@ -2,8 +2,6 @@ import fs from 'fs/promises';
 import path from 'path';
 import { performance } from 'perf_hooks';
 
-import * as XLSX from 'xlsx';
-
 const DEFAULTS = {
   groups: 8,
   rowsPerSheet: 1000,
@@ -144,37 +142,6 @@ function toMb(bytes) {
   return bytes / (1024 * 1024);
 }
 
-async function benchmarkXlsx({ groups, rowsPerSheet, days, outDir }) {
-  const workbook = XLSX.utils.book_new();
-  const header = buildHeader(days);
-
-  const start = performance.now();
-
-  for (let g = 0; g < groups; g += 1) {
-    const rows = buildRows(rowsPerSheet, days, g);
-    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-    XLSX.utils.book_append_sheet(workbook, sheet, `Group-${g + 1}`);
-  }
-
-  const outPath = path.resolve(outDir, 'bulk-benchmark-xlsx.xlsx');
-  XLSX.writeFile(workbook, outPath, { compression: true });
-
-  const elapsedMs = performance.now() - start;
-  const totalRows = groups * rowsPerSheet;
-  const sizeBytes = await fileSizeBytes(outPath);
-
-  return {
-    module: 'xlsx',
-    available: true,
-    sheets: groups,
-    rows: totalRows,
-    seconds: Number((elapsedMs / 1000).toFixed(3)),
-    rowsPerSecond: Number((totalRows / (elapsedMs / 1000)).toFixed(0)),
-    fileSizeMb: Number(toMb(sizeBytes).toFixed(3)),
-    outputPath: outPath,
-  };
-}
-
 async function maybeImportExcelJs() {
   try {
     const module = await import('exceljs');
@@ -221,7 +188,9 @@ function printSummary(args, results) {
   const line = '-'.repeat(92);
   console.log('\nBulk Excel Export Benchmark');
   console.log(line);
-  console.log(`Config: sheets=${args.groups}, rows/sheet=${args.rowsPerSheet}, day-columns=${args.days}`);
+  console.log(
+    `Config: sheets=${args.groups}, rows/sheet=${args.rowsPerSheet}, day-columns=${args.days}`
+  );
   console.log(line);
   console.log('module     available   sheets   rows      seconds   rows/sec   file(MB)');
   console.log(line);
@@ -263,8 +232,6 @@ async function main() {
     await fs.mkdir(outDir, { recursive: true });
 
     const results = [];
-
-    results.push(await benchmarkXlsx({ ...args, outDir }));
 
     const ExcelJS = await maybeImportExcelJs();
     if (ExcelJS) {

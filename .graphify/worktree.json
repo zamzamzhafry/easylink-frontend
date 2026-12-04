@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "worktreePath": "E:\\Project\\easylink-frontend",
-  "gitDir": "E:\\Project\\easylink-frontend\\.git",
+  "worktreePath": "C:\\Users\\TECH NEWB\\.enowx-app\\worktrees\\easylink-frontend-0b24a977\\improvement-2",
+  "gitDir": "E:\\Project\\easylink-frontend\\.git\\worktrees\\improvement-2",
   "commonGitDir": "E:\\Project\\easylink-frontend\\.git",
   "firstSeenHead": "ba65eda7fe6cdbe436188d413c5b93a81560f88e",
-  "lastSeenHead": "892dcc6f50cfc9b39f28a37eb3a35332f15cdf58",
-  "lastAnalyzedHead": "892dcc6f50cfc9b39f28a37eb3a35332f15cdf58",
+  "lastSeenHead": "1d63824820e542b5a9faff476310ad3da41b3e21",
+  "lastAnalyzedHead": "1d63824820e542b5a9faff476310ad3da41b3e21",
   "createdAt": "2026-05-11T06:15:12.341Z",
-  "updatedAt": "2026-06-11T12:15:08.289Z"
+  "updatedAt": "2026-12-04T17:06:19.889Z"
 }

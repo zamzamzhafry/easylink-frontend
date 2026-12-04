@@ -9,21 +9,28 @@ export async function POST(request, { params }) {
       return NextResponse.json({ ok: false, error: 'Unauthorized to reject.' }, { status: 403 });
     }
 
-    const { id } = params;
-    const body = await request.json();
-    const { note } = body;
+    const { id } = await params;
+    const body = await request.json().catch(() => ({}));
+    const note = typeof body?.note === 'string' ? body.note.slice(0, 1000) : null;
 
     const connection = await pool.getConnection();
 
-    await connection.query(`
+    try {
+      await connection.query(
+        `
       UPDATE tb_schedule_revision_requests 
       SET status = 'rejected', reviewed_by_karyawan_id = ?, reviewed_at = NOW(), review_note = ?
       WHERE id = ? AND status = 'pending'
-    `, [auth.karyawan_id, note, id]);
+    `,
+        [auth.karyawan_id, note, id]
+      );
+    } finally {
+      connection.release();
+    }
 
-    connection.release();
     return NextResponse.json({ ok: true, message: 'Rejected successfully.' });
   } catch (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    console.error('schedule-revisions reject error:', error);
+    return NextResponse.json({ ok: false, error: 'Internal server error' }, { status: 500 });
   }
 }

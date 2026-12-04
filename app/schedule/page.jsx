@@ -45,7 +45,16 @@ import {
   shiftAbbreviation,
 } from '@/lib/schedule-helpers';
 import { sanitizeExcelSheetName } from '@/lib/quick-summaries-export';
-
+import {
+  addWorksheetRows,
+  createExcelWorkbook,
+  downloadExcelWorkbook,
+  findWorksheetWithHeader,
+  protectScheduleWorksheet,
+  resolveImportedScheduleRows,
+  uniqueWorksheetName,
+  worksheetToRows,
+} from '@/lib/excel-export';
 
 const TABS = [
   { key: 'plan', label: 'Monthly Plan', requiresManage: false },
@@ -55,16 +64,15 @@ const TABS = [
   { key: 'summary', label: 'Employee Metrics', requiresManage: false },
 ];
 
-
-function excelCol(index) {
-  let n = index;
-  let col = '';
-  while (n > 0) {
-    const mod = (n - 1) % 26;
-    col = String.fromCharCode(65 + mod) + col;
-    n = Math.floor((n - mod) / 26);
+function excelColumnLetter(index) {
+  let value = index;
+  let column = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    column = String.fromCharCode(65 + remainder) + column;
+    value = Math.floor((value - 1) / 26);
   }
-  return col;
+  return column;
 }
 
 function normalizeDate(value) {
@@ -252,7 +260,6 @@ export default function SchedulePage() {
     }
   }, [activeTab, visibleTabs]);
 
-
   useEffect(() => {
     const year = new Date(from).getFullYear();
     let cancelled = false;
@@ -308,8 +315,7 @@ export default function SchedulePage() {
   const filteredEmployees = useMemo(() => {
     const sourceEmployees = uniqueByEmployeeId(data.employees);
     if (groupTab === 'all') return sourceEmployees;
-    if (groupTab === 'ungrouped')
-      return sourceEmployees.filter((employee) => !employee.group_id);
+    if (groupTab === 'ungrouped') return sourceEmployees.filter((employee) => !employee.group_id);
     return sourceEmployees.filter((employee) => String(employee.group_id) === String(groupTab));
   }, [data.employees, groupTab]);
 
@@ -501,79 +507,85 @@ export default function SchedulePage() {
   };
 
   const exportTemplateExcel = async () => {
-    const scope = chooseScheduleExportScope();
-    const allExportEmployees = resolveExportEmployees(scope);
-    const XLSX = await import('xlsx');
-    const workbook = XLSX.utils.book_new();
+    try {
+      const scope = chooseScheduleExportScope();
+      const allExportEmployees = resolveExportEmployees(scope);
+      const workbook = await createExcelWorkbook();
 
-    // --- Info sheet ---
-    const noteRows = [
-      ['Instructions'],
-      ['1. Fill shift names exactly as listed in Shift Reference sheet.'],
-      ['2. Total Jam is calculated automatically via VLOOKUP formula.'],
-      ['3. Each group has its own sheet tab.'],
-      ['4. Upload this file back in Import / Check tab.'],
-    ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(noteRows), 'Info');
+      addWorksheetRows(
+        workbook,
+        'Info',
+        [
+          ['Instructions'],
+          ['1. Fill shift names exactly as listed in Shift Reference sheet.'],
+          ['2. Total Jam is calculated automatically via VLOOKUP formula.'],
+          ['3. Each group has its own sheet tab.'],
+          ['4. Upload this file back in Import / Check tab.'],
+        ],
+        { autoFilter: false }
+      );
 
-    // --- Shift Reference sheet (with abbreviation column) ---
-    const shiftRefRows = [
-      ['Shift Name', 'Abbreviation', 'Hours'],
-      ...data.shifts.map((shift) => [
-        shift.nama_shift,
-        shiftAbbreviation(shift),
-        Number(shift.jam_kerja || 0),
-      ]),
-    ];
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(shiftRefRows), 'Shift Reference');
+      addWorksheetRows(workbook, 'Shift Reference', [
+        ['Shift Name', 'Abbreviation', 'Hours'],
+        ...data.shifts.map((shift) => [
+          shift.nama_shift,
+          shiftAbbreviation(shift),
+          Number(shift.jam_kerja || 0),
+        ]),
+      ]);
 
-    // --- Group employees into buckets ---
-    const groupBuckets = new Map();
-    const ungrouped = [];
-    for (const emp of allExportEmployees) {
-      if (emp.group_id && emp.nama_group) {
-        const key = String(emp.group_id);
-        if (!groupBuckets.has(key)) groupBuckets.set(key, { name: emp.nama_group, employees: [] });
-        groupBuckets.get(key).employees.push(emp);
-      } else {
-        ungrouped.push(emp);
+      const groupBuckets = new Map();
+      const ungrouped = [];
+      for (const emp of allExportEmployees) {
+        if (emp.group_id && emp.nama_group) {
+          const key = String(emp.group_id);
+          if (!groupBuckets.has(key))
+            groupBuckets.set(key, { name: emp.nama_group, employees: [] });
+          groupBuckets.get(key).employees.push(emp);
+        } else {
+          ungrouped.push(emp);
+        }
       }
-    }
 
-    const formulaCol = 3;
-    const startDateCol = 4;
-    const endDateCol = startDateCol + dates.length - 1;
+      const buildGroupRows = (groupEmployees) => {
+        const templateRows = scheduleTemplateRows(groupEmployees, dates, getShift);
+        const endColumn = excelColumnLetter(dates.length + 3);
+        return templateRows.map((row, index) => {
+          if (index === 0) return ['Nama', 'PIN', 'Total Jam', ...row.slice(2)];
+          const rowNumber = index + 1;
+          const formula =
+            dates.length > 0
+              ? `SUMPRODUCT(IFERROR(VLOOKUP(D${rowNumber}:${endColumn}${rowNumber},'Shift Reference'!A:C,3,FALSE),0))`
+              : '0';
+          return [row[0], row[1], { formula }, ...row.slice(2)];
+        });
+      };
 
-    const buildGroupSheet = (groupEmployees) => {
-      const headerRows = scheduleTemplateRows(groupEmployees, dates, getShift);
-      const sheetRows = headerRows.map((row, index) => {
-        if (index === 0) return ['Nama', 'PIN', 'Total Jam', ...row.slice(2)];
-        return [row[0], row[1], '', ...row.slice(2)];
-      });
-      for (let i = 1; i < sheetRows.length; i += 1) {
-        const rowIndex = i + 1;
-        const startCol = excelCol(startDateCol);
-        const endCol = excelCol(endDateCol);
-        sheetRows[i][formulaCol - 1] = {
-          f: `SUMPRODUCT(IFERROR(VLOOKUP(${startCol}${rowIndex}:${endCol}${rowIndex},'Shift Reference'!A:C,3,FALSE),0))`,
-        };
+      for (const bucket of groupBuckets.values()) {
+        const worksheet = addWorksheetRows(
+          workbook,
+          uniqueWorksheetName(workbook, sanitizeExcelSheetName(bucket.name)),
+          buildGroupRows(bucket.employees)
+        );
+        await protectScheduleWorksheet(worksheet);
       }
-      return XLSX.utils.aoa_to_sheet(sheetRows);
-    };
+      if (ungrouped.length > 0) {
+        const worksheet = addWorksheetRows(workbook, 'Ungrouped', buildGroupRows(ungrouped));
+        await protectScheduleWorksheet(worksheet);
+      }
+      if (groupBuckets.size === 0 && ungrouped.length === 0) {
+        addWorksheetRows(workbook, 'Schedule', [['No employees in this scope']], {
+          autoFilter: false,
+        });
+      }
 
-    // --- Per-group sheets ---
-    for (const [, bucket] of groupBuckets) {
-      const sheetName = sanitizeExcelSheetName(bucket.name);
-      XLSX.utils.book_append_sheet(workbook, buildGroupSheet(bucket.employees), sheetName);
+      await downloadExcelWorkbook(
+        workbook,
+        `schedule_${from}_${to}_${scope === 'all' ? 'all_groups' : groupTab}.xlsx`
+      );
+    } catch (error) {
+      warning(error.message || 'Failed to create schedule template.', 'Export failed');
     }
-    if (ungrouped.length > 0) {
-      XLSX.utils.book_append_sheet(workbook, buildGroupSheet(ungrouped), 'Ungrouped');
-    }
-
-    XLSX.writeFile(
-      workbook,
-      `schedule_${from}_${to}_${scope === 'all' ? 'all_groups' : groupTab}.xlsx`
-    );
   };
 
   const printSchedule = () => {
@@ -631,17 +643,28 @@ export default function SchedulePage() {
       const lowerName = file.name.toLowerCase();
       let result;
 
-      if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
-        const XLSX = await import('xlsx');
+      if (lowerName.endsWith('.xlsx')) {
+        const excelJsPackage = await import('exceljs');
+        const ExcelJS = excelJsPackage.default ?? excelJsPackage;
+        const workbook = new ExcelJS.Workbook();
         const arrayBuffer = await file.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json(firstSheet, {
-          header: 1,
-          raw: false,
-          defval: '',
-        });
-        result = parseScheduleTemplateRows(rows, data.employees, data.shifts, { from, to });
+        await workbook.xlsx.load(arrayBuffer);
+        const worksheet =
+          findWorksheetWithHeader(workbook, 'Nama', 'PIN') ?? workbook.worksheets[0];
+        const rows = worksheetToRows(worksheet);
+        result = resolveImportedScheduleRows(
+          rows,
+          data.employees,
+          data.shifts,
+          (normalizedRows, employees, shifts) =>
+            parseScheduleTemplateRows(normalizedRows, employees, shifts, { from, to })
+        );
+      } else if (lowerName.endsWith('.xls')) {
+        warning(
+          'Legacy .xls files are not supported. Save the workbook as .xlsx or upload a .csv template.',
+          'Unsupported spreadsheet format'
+        );
+        return;
       } else {
         const text = await file.text();
         result = parseScheduleTemplateImport(text, data.employees, data.shifts, { from, to });
@@ -650,7 +673,7 @@ export default function SchedulePage() {
       setImportResult(result);
     } catch {
       warning(
-        'Failed to parse uploaded file. Use .xlsx, .xls, or .csv template.',
+        'Failed to parse uploaded file. Use an .xlsx or .csv template.',
         'Import parsing failed'
       );
     }
@@ -711,8 +734,12 @@ export default function SchedulePage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mb-1 text-xs font-mono uppercase tracking-widest text-[hsl(var(--primary))]">Planning</p>
-          <h1 className="text-3xl font-bold text-[hsl(var(--foreground))]">Monthly Group Schedule</h1>
+          <p className="mb-1 text-xs font-mono uppercase tracking-widest text-[hsl(var(--primary))]">
+            Planning
+          </p>
+          <h1 className="text-3xl font-bold text-[hsl(var(--foreground))]">
+            Monthly Group Schedule
+          </h1>
           <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">
             Monthly planning by group, with done/pending/future estimated work hours.
           </p>
@@ -799,7 +826,9 @@ export default function SchedulePage() {
         <Button variant="outline" tone="neutral" size="sm" onClick={() => setZoomPercent(100)}>
           Reset
         </Button>
-        <span className="text-xs text-[hsl(var(--muted-foreground))]">Employee column stays fixed.</span>
+        <span className="text-xs text-[hsl(var(--muted-foreground))]">
+          Employee column stays fixed.
+        </span>
       </div>
 
       <div className="flex flex-wrap gap-2 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-2">
@@ -960,7 +989,9 @@ export default function SchedulePage() {
         <div className="space-y-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">Daily Punch Shortcut</h2>
+              <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">
+                Daily Punch Shortcut
+              </h2>
               <p className="text-xs text-[hsl(var(--muted-foreground))]">
                 Quick review by employee/date without opening full Scan Log.
               </p>
@@ -994,11 +1025,15 @@ export default function SchedulePage() {
                         {row.nama || row.pin}
                       </span>
                     </td>
-                    <td className="px-3 py-2 font-mono text-[hsl(var(--foreground))]">{row.scan_date}</td>
+                    <td className="px-3 py-2 font-mono text-[hsl(var(--foreground))]">
+                      {row.scan_date}
+                    </td>
                     <td className="px-3 py-2 text-[hsl(var(--foreground))]">{row.shift || '-'}</td>
                     <td className="px-3 py-2 font-mono text-emerald-300">{row.punch_in || '-'}</td>
                     <td className="px-3 py-2 font-mono text-amber-300">{row.punch_out || '-'}</td>
-                    <td className="px-3 py-2 font-mono text-[hsl(var(--foreground))]">{row.punch_count || 0}</td>
+                    <td className="px-3 py-2 font-mono text-[hsl(var(--foreground))]">
+                      {row.punch_count || 0}
+                    </td>
                     <td className="px-3 py-2 font-mono text-cyan-300">
                       {Number(row.total_hours || 0).toFixed(1)}h
                     </td>
@@ -1025,10 +1060,12 @@ export default function SchedulePage() {
         <div className="space-y-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">Quick Summaries</h2>
+              <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">
+                Quick Summaries
+              </h2>
               <p className="text-xs text-[hsl(var(--muted-foreground))]">
-                Employee rows with compact DD + day columns. Each cell shows all punch times on
-                that date.
+                Employee rows with compact DD + day columns. Each cell shows all punch times on that
+                date.
               </p>
             </div>
             <div className="font-mono text-xs text-[hsl(var(--muted-foreground))]">
@@ -1050,7 +1087,9 @@ export default function SchedulePage() {
 
       {activeTab === 'import' && (
         <div className="space-y-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
-          <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">Import / Check Schedule Template</h2>
+          <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">
+            Import / Check Schedule Template
+          </h2>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">
             Download template per selected group, fill in Excel, validate, then apply to schedule
             table.
@@ -1067,13 +1106,15 @@ export default function SchedulePage() {
               <Upload className="h-3.5 w-3.5" /> Upload Excel / CSV
               <input
                 type="file"
-                accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 className="hidden"
                 onChange={handleUpload}
               />
             </label>
           </div>
-          {uploadFileName && <p className="text-xs text-[hsl(var(--muted-foreground))]">File: {uploadFileName}</p>}
+          {uploadFileName && (
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">File: {uploadFileName}</p>
+          )}
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2">
@@ -1084,7 +1125,9 @@ export default function SchedulePage() {
             </div>
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
               <p className="text-xs text-amber-300">Validation errors</p>
-              <p className="font-mono text-xl font-bold text-[hsl(var(--foreground))]">{importResult.errors.length}</p>
+              <p className="font-mono text-xl font-bold text-[hsl(var(--foreground))]">
+                {importResult.errors.length}
+              </p>
             </div>
             <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 py-2">
               <p className="text-xs text-[hsl(var(--muted-foreground))]">Selected month</p>
@@ -1122,7 +1165,9 @@ export default function SchedulePage() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3 py-2">
               <p className="text-xs text-[hsl(var(--muted-foreground))]">Total Shifted</p>
-              <p className="font-mono text-lg font-bold text-[hsl(var(--foreground))]">{totalStats.shiftedDays}d</p>
+              <p className="font-mono text-lg font-bold text-[hsl(var(--foreground))]">
+                {totalStats.shiftedDays}d
+              </p>
             </div>
             <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3 py-2">
               <p className="text-xs text-[hsl(var(--muted-foreground))]">Planned Hours</p>
@@ -1152,7 +1197,9 @@ export default function SchedulePage() {
 
           <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]">
             <div className="border-b border-[hsl(var(--border))] px-4 py-3">
-              <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">Per Employee Schedule Metrics</h2>
+              <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">
+                Per Employee Schedule Metrics
+              </h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

@@ -73,14 +73,13 @@ function QueueList({ rows, emptyLabel = 'No jobs', showMoreLabel = 'Show more' }
         );
       })}
       {hasMore ? (
-          <button
-            type="button"
-            onClick={() => setVisibleCount((count) => count + 6)}
-            className="btn-outline min-h-0 w-full px-2 py-1 text-[11px]"
-          >
-            {showMoreLabel}
-          </button>
-
+        <button
+          type="button"
+          onClick={() => setVisibleCount((count) => count + 6)}
+          className="btn-outline min-h-0 w-full px-2 py-1 text-[11px]"
+        >
+          {showMoreLabel}
+        </button>
       ) : null}
     </div>
   );
@@ -159,6 +158,17 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
     !collapsed && (expandedSections.scanlog || expandedSections.migration);
   const needsMachineDetails = !collapsed && expandedSections.machine;
 
+  useEffect(() => {
+    if (collapsed || !onToggle) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') onToggle();
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [collapsed, onToggle]);
+
   const refreshData = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
@@ -236,14 +246,13 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
   if (collapsed) {
     return (
       <div className="pointer-events-none fixed bottom-6 right-6 z-40 hidden xl:block">
-          <button
-            type="button"
-            onClick={() => onToggle?.()}
-            className="pointer-events-auto relative inline-flex h-12 w-12 items-center justify-center rounded-full border border-amber-500/40 bg-slate-950/90 text-amber-200 shadow-lg shadow-slate-950/50 transition-colors hover:bg-slate-900"
-            aria-label={`${getUIText('rightOpsSidebar.reviewAria', resolvedLocale).replace('{{pending}}', String(pendingReviewCount))}. ${actionTexts.expandSidebar}`}
-            aria-expanded={false}
-          >
-
+        <button
+          type="button"
+          onClick={() => onToggle?.()}
+          className="pointer-events-auto relative inline-flex h-12 w-12 items-center justify-center rounded-full border border-amber-500/40 bg-slate-950/90 text-amber-200 shadow-lg shadow-slate-950/50 transition-colors hover:bg-slate-900"
+          aria-label={`${getUIText('rightOpsSidebar.reviewAria', resolvedLocale).replace('{{pending}}', String(pendingReviewCount))}. ${actionTexts.expandSidebar}`}
+          aria-expanded={false}
+        >
           <Bell className={cn('h-5 w-5', pendingReviewCount > 0 && 'bell-ring-subtle')} />
           <span className="absolute -right-1 -top-1 min-w-[1.25rem] rounded-full border border-amber-300/40 bg-amber-500 px-1 py-0.5 text-center text-[10px] font-semibold leading-none text-slate-950">
             {pendingReviewCount > 99 ? '99+' : pendingReviewCount}
@@ -267,6 +276,8 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
           'w-80 p-4 shadow-2xl shadow-black/45'
         )}
         aria-label="Admin operations sidebar"
+        aria-modal="true"
+        role="dialog"
       >
         <div
           className={cn(
@@ -296,7 +307,6 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
               className="btn-outline min-h-0 p-2"
               aria-label={collapsed ? actionTexts.expandSidebar : actionTexts.collapseSidebar}
             >
-
               {collapsed ? (
                 <ChevronLeft className="h-4 w-4" />
               ) : (
@@ -317,19 +327,19 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
             String(pendingReviewCount)
           )}
         >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Bell className={cn('h-4 w-4', pendingReviewCount > 0 && 'bell-ring-subtle')} />
-            <p className="text-xs font-semibold">{t('rightOpsSidebar.reviewTitle')}</p>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Bell className={cn('h-4 w-4', pendingReviewCount > 0 && 'bell-ring-subtle')} />
+              <p className="text-xs font-semibold">{t('rightOpsSidebar.reviewTitle')}</p>
+            </div>
+            <span className="rounded-full border border-amber-300/40 px-2 py-0.5 text-[10px] font-semibold">
+              {pendingReviewCount}
+            </span>
           </div>
-          <span className="rounded-full border border-amber-300/40 px-2 py-0.5 text-[10px] font-semibold">
-            {pendingReviewCount}
-          </span>
-        </div>
-        <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-200/90">
-          <Clock3 className="h-3 w-3" />
-          {t('rightOpsSidebar.reviewHint')}
-        </p>
+          <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-200/90">
+            <Clock3 className="h-3 w-3" />
+            {t('rightOpsSidebar.reviewHint')}
+          </p>
         </Link>
 
         {error && (
@@ -373,7 +383,8 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
           >
             <div className="grid grid-cols-1 gap-2 text-[11px] text-muted-foreground">
               <div className="rounded-lg border border-border bg-background/60 px-2 py-1">
-                {t('rightOpsSidebar.migration.policy')}: {migrationFlags?.flags?.policySource?.mode || 'legacy'}
+                {t('rightOpsSidebar.migration.policy')}:{' '}
+                {migrationFlags?.flags?.policySource?.mode || 'legacy'}
               </div>
               <div className="rounded-lg border border-border bg-background/60 px-2 py-1">
                 {t('rightOpsSidebar.migration.dataSource')}:{' '}

@@ -22,7 +22,7 @@ export async function PUT(req, { params }) {
   if (!auth) return unauthorizedResponse('Login required.');
   if (!auth.is_admin) return forbiddenResponse('Only admin can edit shifts.');
 
-  const shiftId = Number(params.id);
+  const shiftId = Number((await params).id);
   if (!Number.isInteger(shiftId) || shiftId <= 0) {
     return validationError('Invalid shift id.');
   }
@@ -96,7 +96,7 @@ export async function DELETE(_req, { params }) {
   if (!auth) return unauthorizedResponse('Login required.');
   if (!auth.is_admin) return forbiddenResponse('Only admin can delete shifts.');
 
-  const shiftId = Number(params.id);
+  const shiftId = Number((await params).id);
   if (!Number.isInteger(shiftId) || shiftId <= 0) {
     return validationError('Invalid shift id.');
   }
@@ -129,5 +129,3 @@ export async function DELETE(_req, { params }) {
   await pool.query('DELETE FROM tb_shift_type WHERE id = ?', [shiftId]);
   return NextResponse.json({ ok: true, mode: 'deleted' });
 }
-
-

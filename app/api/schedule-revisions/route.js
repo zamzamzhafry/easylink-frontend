@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
-import { getAuthContextFromCookies } from '@/lib/auth-session';
+import { getAuthContextFromCookies, isAllowedGroup } from '@/lib/auth-session';
 import { z } from 'zod';
 
 const revisionRequestSchema = z.object({
@@ -30,7 +30,7 @@ export async function GET() {
           return NextResponse.json({ ok: true, data: [] });
         }
         query += ` WHERE r.group_id IN (?)`;
-        params.push(auth.groups.map(g => g.group_id));
+        params.push(auth.groups.map((g) => g.group_id));
       }
 
       query += ` ORDER BY r.created_at DESC`;
@@ -41,7 +41,8 @@ export async function GET() {
       connection.release();
     }
   } catch (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    console.error('schedule-revisions list error:', error);
+    return NextResponse.json({ ok: false, error: 'Internal server error' }, { status: 500 });
   }
 }
 
@@ -61,19 +62,36 @@ export async function POST(request) {
 
     const { group_id, revision_type, payload } = result.data;
 
+    // Enforce group scope: a requester may only file revisions for a group they
+    // are allowed to schedule for. Admin/HR are global.
+    if (!isAllowedGroup(auth, group_id, 'schedule')) {
+      return NextResponse.json({ ok: false, error: 'Forbidden for this group.' }, { status: 403 });
+    }
+
+    if (!auth.karyawan_id) {
+      return NextResponse.json(
+        { ok: false, error: 'Revision requests require an employee-linked account.' },
+        { status: 403 }
+      );
+    }
+
     const connection = await pool.getConnection();
     try {
-      await connection.query(`
+      await connection.query(
+        `
         INSERT INTO tb_schedule_revision_requests 
         (requester_karyawan_id, group_id, revision_type, payload, status)
         VALUES (?, ?, ?, ?, 'pending')
-      `, [auth.karyawan_id, group_id, revision_type, JSON.stringify(payload)]);
+      `,
+        [auth.karyawan_id, group_id, revision_type, JSON.stringify(payload)]
+      );
 
       return NextResponse.json({ ok: true, message: 'Revision submitted for approval.' });
     } finally {
       connection.release();
     }
   } catch (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    console.error('schedule-revisions create error:', error);
+    return NextResponse.json({ ok: false, error: 'Internal server error' }, { status: 500 });
   }
 }

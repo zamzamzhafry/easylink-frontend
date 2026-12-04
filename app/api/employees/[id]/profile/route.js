@@ -27,7 +27,7 @@ export async function GET(request, { params }) {
   const auth = await getAuthContextFromCookies();
   if (!auth) return unauthorizedResponse();
 
-  const karyawanId = parseInt(params.id, 10);
+  const karyawanId = parseInt((await params).id, 10);
   if (!karyawanId || isNaN(karyawanId)) {
     return NextResponse.json({ ok: false, error: 'Invalid employee ID' }, { status: 400 });
   }

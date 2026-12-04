@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import pool from '@/lib/db';
 import { hasKaryawanColumn } from '@/lib/karyawan-schema';
 import {
@@ -359,7 +359,9 @@ export async function GET(req) {
   }
 
   if (wantsExcel) {
-    const workbook = XLSX.utils.book_new();
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'EasyLink HRD';
+    workbook.created = new Date();
 
     const dataHeaders = [
       'Date',
@@ -399,24 +401,50 @@ export async function GET(req) {
       ];
     });
 
-    const dataSheet = XLSX.utils.aoa_to_sheet([dataHeaders, ...dataRows]);
-    XLSX.utils.book_append_sheet(workbook, dataSheet, 'Attendance Data');
+    const dataSheet = workbook.addWorksheet('Attendance Data');
+    dataSheet.addRows([dataHeaders, ...dataRows]);
 
     const series = buildSeries(sortedRows);
     const pieHeaders = ['Status', 'Count'];
     const pieRows = series.pie.map((item) => [item.name, item.value]);
-    const pieSheet = XLSX.utils.aoa_to_sheet([pieHeaders, ...pieRows]);
-    XLSX.utils.book_append_sheet(workbook, pieSheet, 'Status Summary');
+    const pieSheet = workbook.addWorksheet('Status Summary');
+    pieSheet.addRows([pieHeaders, ...pieRows]);
 
     const barHeaders = ['Group', ...series.bar.series.map((s) => s.name)];
     const barRows = series.bar.categories.map((category, idx) => [
       category,
       ...series.bar.series.map((s) => s.data[idx]),
     ]);
-    const barSheet = XLSX.utils.aoa_to_sheet([barHeaders, ...barRows]);
-    XLSX.utils.book_append_sheet(workbook, barSheet, 'Group Summary');
+    const barSheet = workbook.addWorksheet('Group Summary');
+    barSheet.addRows([barHeaders, ...barRows]);
 
-    const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    for (const worksheet of [dataSheet, pieSheet, barSheet]) {
+      const header = worksheet.getRow(1);
+      header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      header.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF0F766E' },
+      };
+      header.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      header.height = 24;
+      worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+      if (header.cellCount > 1) {
+        worksheet.autoFilter = {
+          from: { row: 1, column: 1 },
+          to: { row: 1, column: header.cellCount },
+        };
+      }
+      worksheet.columns.forEach((column) => {
+        let maxLength = 10;
+        column.eachCell({ includeEmpty: false }, (cell) => {
+          maxLength = Math.max(maxLength, String(cell.value ?? '').length);
+        });
+        column.width = Math.min(maxLength + 2, 42);
+      });
+    }
+
+    const buffer = await workbook.xlsx.writeBuffer();
 
     return new NextResponse(buffer, {
       headers: {

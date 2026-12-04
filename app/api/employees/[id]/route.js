@@ -16,8 +16,16 @@ const employeeUpdateSchema = z.object({
   nama_karyawan: z.string().min(1).max(100),
   user_pin: z.string().regex(IDENTIFIER_PATTERN).optional().or(z.literal('')),
   nip: z.string().regex(IDENTIFIER_PATTERN).optional().or(z.literal('')),
-  awal_kontrak: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
-  akhir_kontrak: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
+  awal_kontrak: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .or(z.literal('')),
+  akhir_kontrak: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .or(z.literal('')),
   isActiveDuty: z.boolean().optional(),
 });
 
@@ -30,7 +38,7 @@ export async function PUT(req, { params }) {
   if (!auth) return unauthorizedResponse('Login required.');
   if (!auth.is_admin) return forbiddenResponse('Only admin can update employees.');
 
-  const paramsResult = paramsSchema.safeParse(params);
+  const paramsResult = paramsSchema.safeParse(await params);
   if (!paramsResult.success) {
     return NextResponse.json(
       { ok: false, error: 'Invalid input', details: paramsResult.error.errors },
@@ -68,13 +76,7 @@ export async function PUT(req, { params }) {
     }
   }
 
-  const setParts = [
-    'nama = ?',
-    'pin = ?',
-    'nip = ?',
-    'awal_kontrak = ?',
-    'akhir_kontrak = ?',
-  ];
+  const setParts = ['nama = ?', 'pin = ?', 'nip = ?', 'awal_kontrak = ?', 'akhir_kontrak = ?'];
   const values = [namaKaryawan, userPin, normalizedNip, awalKontrak, akhirKontrak];
   if (hasActiveDuty) {
     setParts.push('isActiveDuty = ?');
@@ -97,7 +99,7 @@ export async function DELETE(_req, { params }) {
   if (!auth) return unauthorizedResponse('Login required.');
   if (!auth.is_admin) return forbiddenResponse('Only admin can delete employees.');
 
-  const paramsResult = paramsSchema.safeParse(params);
+  const paramsResult = paramsSchema.safeParse(await params);
   if (!paramsResult.success) {
     return NextResponse.json(
       { ok: false, error: 'Invalid input', details: paramsResult.error.errors },
@@ -134,4 +136,3 @@ export async function DELETE(_req, { params }) {
 
   return NextResponse.json({ ok: true });
 }
-
