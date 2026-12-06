@@ -252,6 +252,7 @@ export default function UsersPage() {
     limit: rowsPerPage,
     loading,
     error: loadError,
+    lastUpdated,
     setPage,
     setLimit,
     load,
@@ -270,6 +271,7 @@ export default function UsersPage() {
     initialPage: 1,
     initialLimit: 20,
     dependencies: [search],
+    resourceKey: search,
     onError: (message) => toast.error(message),
   });
 
@@ -345,8 +347,7 @@ export default function UsersPage() {
     {
       key: 'nama',
       header: 'Name',
-      render: (user) =>
-        user.nama || <span className="italic text-slate-500">—</span>,
+      render: (user) => user.nama || <span className="italic text-slate-500">—</span>,
     },
     {
       key: 'privilege',
@@ -374,9 +375,7 @@ export default function UsersPage() {
       priority: 'hide',
       render: (user) =>
         user.rfid ? (
-          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-            {user.rfid}
-          </span>
+          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{user.rfid}</span>
         ) : (
           <span className="italic text-slate-600">—</span>
         ),
@@ -520,11 +519,7 @@ export default function UsersPage() {
           />
 
           {/* Create */}
-          <Button
-            variant="solid"
-            tone="primary"
-            onClick={() => setModal({ mode: 'create' })}
-          >
+          <Button variant="solid" tone="primary" onClick={() => setModal({ mode: 'create' })}>
             <Plus className="h-4 w-4" />
             Add User
           </Button>
@@ -567,14 +562,23 @@ export default function UsersPage() {
         </div>
       </div>
 
-      <InlineStatusPanel message={loadError} variant="error" actionLabel="Retry" onAction={retry} />
+      <InlineStatusPanel
+        message={
+          loadError
+            ? `${loadError}${lastUpdated ? ' — Showing previous data; it may be out of date.' : ''}`
+            : ''
+        }
+        variant="error"
+        actionLabel="Retry"
+        onAction={retry}
+      />
 
       {/* Table */}
       <DataTable
         columns={columns}
         rows={users}
-        loading={loading}
-        error={loadError}
+        loading={loading && !lastUpdated}
+        error={!lastUpdated ? loadError : null}
         emptyLabel={search ? 'No users found for current filter' : 'No users found'}
         rowKey="pin"
       />

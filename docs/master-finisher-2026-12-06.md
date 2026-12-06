@@ -332,6 +332,11 @@ Lulus: satu kontrak bisnis dan akses; tidak ada identitas implisit dari PIN.
 - [x] Tutup Admin Ops default; diagnosis opt-in dan akses keyboard benar.
 - [x] Error auth dan Daily Attendance persisten dengan retry dan retained data.
 - [ ] Terapkan retained data/stale/error ke Quick Summaries dan halaman lain.
+- [x] Quick Summaries Attendance/Schedule: retained hasil, filter/request guard,
+  kartu mobile, timestamp dan banner retry.
+- [x] Users/Scan Log: retained fetch paginated berdasarkan resource key dan
+  abaikan respons aborted/obsolete; Scan Log retry diverifikasi.
+- [x] Ringkas chart kosong; verifikasi pesan sesi Bahasa Indonesia.
 - [x] Perbaiki empty pagination dan test redirect yang membawa query.
 - [ ] Uji viewport 390, 768, 1024 dan 1440, dark/light dan bahasa operator.
 

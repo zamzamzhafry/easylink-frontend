@@ -30,6 +30,18 @@
 
 ## Belum selesai / next slice
 
+### Checkpoint lanjutan
+
+- Quick Summaries di Attendance/Schedule kini menyimpan hasil sukses pada filter
+  sama, mengabaikan respons lama, menampilkan stale/retry/timestamp dan kartu mobile.
+- Chart absensi kosong tidak lagi dirender sebagai panel besar.
+- Users/Scan Log memakai resource key dan request-generation/abort guard pada
+  shared pagination. Refresh gagal pada key sama mempertahankan hasil sukses.
+- 23 production-local browser checks pass, termasuk Quick Summaries retained
+  punches/mobile, Scan Log retained refresh/retry, Users initial retry dan
+  pesan error sesi Bahasa Indonesia. 90 unit tests, typecheck/build tetap pass.
+- Catatan di bawah adalah status checkpoint awal, superseded untuk fitur di atas.
+
 - Quick Summaries dan halaman lain masih punya reset data saat refresh error.
 - Bahasa Indonesia dan navigasi route/mobile dengan fixture lengkap perlu
   pemeriksaan lanjutan. Jangan klaim seluruh F1 selesai.

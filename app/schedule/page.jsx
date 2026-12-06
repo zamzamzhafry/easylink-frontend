@@ -131,6 +131,9 @@ export default function SchedulePage() {
   });
   const [quickSummariesLoading, setQuickSummariesLoading] = useState(false);
   const [quickSummariesError, setQuickSummariesError] = useState('');
+  const [quickLoadedAt, setQuickLoadedAt] = useState(null);
+  const quickRequestRef = useRef(0);
+  const quickSuccessfulFilterRef = useRef('');
   const [loading, setLoading] = useState(true);
   const [bulkModal, setBulkModal] = useState(false);
   const [importResult, setImportResult] = useState({ entries: [], errors: [] });
@@ -203,6 +206,12 @@ export default function SchedulePage() {
   }, [from, to, warning]);
 
   const loadQuickSummaries = useCallback(async () => {
+    const requestId = ++quickRequestRef.current;
+    const filterKey = JSON.stringify([from, to, groupTab]);
+    if (quickSuccessfulFilterRef.current !== filterKey) {
+      setQuickSummariesData({ from, to, dates: [], rows: [] });
+      setQuickLoadedAt(null);
+    }
     setQuickSummariesLoading(true);
     setQuickSummariesError('');
     try {
@@ -211,6 +220,9 @@ export default function SchedulePage() {
         query.set('group_id', String(groupTab));
       }
       const result = await requestJson(`/api/schedule/quick-summaries?${query.toString()}`);
+      if (requestId !== quickRequestRef.current) return;
+      quickSuccessfulFilterRef.current = filterKey;
+      setQuickLoadedAt(new Date());
       setQuickSummariesData({
         from: String(result?.from || from),
         to: String(result?.to || to),
@@ -220,17 +232,12 @@ export default function SchedulePage() {
         rows: Array.isArray(result?.rows) ? result.rows : [],
       });
     } catch (error) {
+      if (requestId !== quickRequestRef.current) return;
       setQuickSummariesError(
         error.message || 'Failed to fetch quick summaries for selected month.'
       );
-      setQuickSummariesData({
-        from,
-        to,
-        dates: monthDateKeys,
-        rows: [],
-      });
     } finally {
-      setQuickSummariesLoading(false);
+      if (requestId === quickRequestRef.current) setQuickSummariesLoading(false);
     }
   }, [from, groupTab, monthDateKeys, to]);
 
@@ -241,6 +248,9 @@ export default function SchedulePage() {
   useEffect(() => {
     if (activeTab !== 'quick_summaries') return;
     loadQuickSummaries();
+    return () => {
+      quickRequestRef.current += 1;
+    };
   }, [activeTab, loadQuickSummaries]);
 
   const canEdit = canManageSchedule(currentUser);
@@ -1076,6 +1086,8 @@ export default function SchedulePage() {
           <QuickSummariesTable
             loading={quickSummariesLoading}
             error={quickSummariesError}
+            hasData={Boolean(quickLoadedAt)}
+            lastUpdated={quickLoadedAt}
             employees={quickSummaryEmployees}
             dates={quickSummaryDates}
             rowMap={quickSummaryRowMap}

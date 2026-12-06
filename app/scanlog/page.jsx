@@ -122,6 +122,7 @@ export default function ScanlogPage() {
     limit,
     loading,
     error: loadError,
+    lastUpdated,
     setPage,
     setLimit,
     load,
@@ -142,6 +143,12 @@ export default function ScanlogPage() {
     },
     initialPage: 1,
     initialLimit: 250,
+    resourceKey: JSON.stringify([
+      appliedFilters.from,
+      appliedFilters.to,
+      appliedFilters.pin,
+      appliedFilters.source,
+    ]),
     dependencies: [
       appliedFilters.from,
       appliedFilters.to,
@@ -423,7 +430,11 @@ export default function ScanlogPage() {
         </div>
 
         <InlineStatusPanel
-          message={loadError}
+          message={
+            loadError
+              ? `${loadError}${lastUpdated ? ' — Showing previous data; it may be out of date.' : ''}`
+              : ''
+          }
           variant="error"
           actionLabel="Retry"
           onAction={retry}
@@ -436,8 +447,13 @@ export default function ScanlogPage() {
               <TableHeadRow headers={HEADERS} />
             </thead>
             <tbody className="divide-y divide-slate-800">
-              {loading ? (
+              {loading && !lastUpdated ? (
                 <TableLoadingRow colSpan={HEADERS.length} />
+              ) : loadError && !lastUpdated ? (
+                <TableEmptyRow
+                  colSpan={HEADERS.length}
+                  label="Scan records could not be loaded. Use Retry above."
+                />
               ) : records.length === 0 ? (
                 <TableEmptyRow colSpan={HEADERS.length} label="No scan records found" />
               ) : (

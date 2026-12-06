@@ -169,6 +169,121 @@ test('empty attendance pagination starts at zero', async ({ page }) => {
   await expect(page.getByText('Showing 0-0 of 0')).toBeVisible();
 });
 
+test('empty attendance hides decorative charts', async ({ page }) => {
+  await mockUiApis(page, adminUser);
+  await page.goto('/attendance');
+  await expect(page.getByText('Showing 0-0 of 0')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Status Distribution' })).toHaveCount(0);
+});
+
+test('users pagination retry recovers without changing its filter', async ({ page }) => {
+  await mockUiApis(page, adminUser);
+  let failing = true;
+  await page.route('**/api/users?**', (route) =>
+    route.fulfill({
+      status: failing ? 503 : 200,
+      json: failing
+        ? { error: 'Users unavailable' }
+        : {
+            items: [
+              {
+                pin: 'unit-test',
+                nama: 'Retained User',
+                privilege: 1,
+                scan_total: 2,
+            scan_days: 1,
+            groups: [],
+              },
+            ],
+            total: 1,
+            pages: 1,
+            page: 1,
+            limit: 20,
+          },
+    })
+  );
+  await page.goto('/users');
+  await expect(page.getByText('Users unavailable', { exact: true }).first()).toBeVisible();
+  failing = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Retained User' })).toBeVisible();
+  failing = true;
+  await page.reload();
+  await expect(page.getByText('Users unavailable', { exact: true }).first()).toBeVisible();
+});
+
+test('Indonesian session error keeps navigation and retry understandable', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('easylink_locale', 'id'));
+  await mockUiApis(page, adminUser);
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({ status: 503, json: { error: 'Offline' } })
+  );
+  await page.goto('/attendance');
+  await expect(page.getByRole('heading', { name: 'Sesi belum dapat diperiksa' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Coba lagi' })).toBeVisible();
+});
+
+test('scanlog refresh retains records on failure and retry recovers', async ({ page }) => {
+  await mockUiApis(page, adminUser);
+  let failing = false;
+  await page.route('**/api/scanlog?**', route => route.fulfill({
+    status: failing ? 503 : 200,
+    json: failing ? { error: 'Scanlog unavailable' } : {
+      items: [{ pin: 'retained-pin', scan_date: '2026-12-06', scan_time: '07:00', verifymode: 1, iomode: 0, workcode: 0, sn: 'sample' }],
+      total: 1, page: 1, limit: 250, pages: 1,
+    },
+  }));
+  await page.goto('/scanlog');
+  await expect(page.getByRole('cell', { name: 'retained-pin' })).toBeVisible();
+  failing = true;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByText(/Scanlog unavailable.*Showing previous data/)).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'retained-pin' })).toBeVisible();
+  failing = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByText(/Scanlog unavailable.*Showing previous data/)).toHaveCount(0);
+});
+
+test('quick summaries retains punches after failed refresh and uses mobile cards', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockUiApis(page, adminUser);
+  let failing = false;
+  await page.route('**/api/schedule/quick-summaries?**', (route) =>
+    route.fulfill({
+      status: failing ? 503 : 200,
+      json: failing
+        ? { error: 'Summary unavailable' }
+        : {
+            from: '2026-12-01',
+            to: '2026-12-01',
+            dates: ['2026-12-01'],
+            rows: [
+              {
+                employee: { id: 1, nama: 'Quick Employee', pin: '1', nama_group: 'Unit Sample' },
+                cells: { '2026-12-01': { punch_times: ['07:00', '14:00'], count: 2 } },
+              },
+            ],
+          },
+    })
+  );
+  await page.goto('/attendance');
+  await page.getByRole('button', { name: 'Quick Summaries', exact: true }).click();
+  await expect(page.locator('dl').getByText('Quick Employee')).toBeVisible();
+  await expect(page.locator('dl').getByText('07:00 · 14:00')).toBeVisible();
+  failing = true;
+  await page.getByRole('button', { name: /^refresh$/i }).click();
+  await expect(page.locator('section[role="alert"]')).toContainText('Showing previous data');
+  await expect(page.locator('dl').getByText('Quick Employee')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    .toBe(true);
+  failing = false;
+  await page.locator('section[role="alert"]').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('section[role="alert"]')).toHaveCount(0);
+});
+
 test('global view mode switches attendance rows into cards', async ({ page }) => {
   await mockUiApis(page, adminUser);
   await page.route('**/api/attendance?**', (route) =>

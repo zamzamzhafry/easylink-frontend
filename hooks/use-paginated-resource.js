@@ -36,6 +36,7 @@ export function usePaginatedResource({
   enabled = true,
   auto = true,
   dependencies = [],
+  resourceKey = '',
   onError,
 }) {
   const [items, setItems] = useState([]);
@@ -46,6 +47,9 @@ export function usePaginatedResource({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [raw, setRaw] = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const successfulKeyRef = useRef('');
+  const requestIdRef = useRef(0);
 
   const abortRef = useRef(null);
   const fetchPageRef = useRef(fetchPage);
@@ -72,6 +76,14 @@ export function usePaginatedResource({
 
       const targetPage = Math.max(1, Number(options.page ?? page) || 1);
       const targetLimit = Math.max(1, Number(options.limit ?? limit) || 1);
+      const requestId = ++requestIdRef.current;
+      const key = JSON.stringify([resourceKey, targetPage, targetLimit]);
+      if (key !== successfulKeyRef.current) {
+        setItems([]);
+        setTotal(0);
+        setRaw(null);
+        setLastUpdated(null);
+      }
 
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -86,6 +98,7 @@ export function usePaginatedResource({
           limit: targetLimit,
           signal: controller.signal,
         });
+        if (requestId !== requestIdRef.current || controller.signal.aborted) return null;
 
         const normalized = normalizePayload(data, {
           page: targetPage,
@@ -97,6 +110,8 @@ export function usePaginatedResource({
         setTotal(normalized.total);
         setPages(normalized.pages);
         setRaw(normalized.raw);
+        successfulKeyRef.current = key;
+        setLastUpdated(new Date());
 
         if (normalized.page !== page) {
           setPage(normalized.page);
@@ -107,15 +122,12 @@ export function usePaginatedResource({
 
         return normalized;
       } catch (err) {
+        if (requestId !== requestIdRef.current || controller.signal.aborted) return null;
         if (err?.name === 'AbortError') {
           return null;
         }
 
         const message = err?.message || 'Failed to load data';
-        setItems([]);
-        setTotal(0);
-        setPages(1);
-        setRaw(null);
         setError(message);
 
         if (typeof onErrorRef.current === 'function') {
@@ -130,12 +142,13 @@ export function usePaginatedResource({
         }
       }
     },
-    [enabled, limit, page]
+    [enabled, limit, page, resourceKey]
   );
 
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      requestIdRef.current += 1;
     };
   }, []);
 
@@ -155,6 +168,7 @@ export function usePaginatedResource({
     loading,
     error,
     raw,
+    lastUpdated,
     setPage,
     setLimit,
     setError,

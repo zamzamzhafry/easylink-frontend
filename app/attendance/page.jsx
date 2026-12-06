@@ -214,6 +214,9 @@ export default function AttendancePage() {
   const [quickSummariesLoading, setQuickSummariesLoading] = useState(false);
 
   const [quickSummariesError, setQuickSummariesError] = useState('');
+  const [quickLoadedAt, setQuickLoadedAt] = useState(null);
+  const quickRequestRef = useRef(0);
+  const quickSuccessfulFilterRef = useRef('');
   const [holidayMap, setHolidayMap] = useState({});
   const [quickSummaryExportScope, setQuickSummaryExportScope] = useState('current');
   const [scopePayload, setScopePayload] = useState({
@@ -358,12 +361,21 @@ export default function AttendancePage() {
   }, [drilldownState.group, drilldownState.status, from, to, groupId]);
 
   const loadQuickSummaries = useCallback(async () => {
+    const requestId = ++quickRequestRef.current;
+    const filterKey = JSON.stringify([from, to, groupId]);
+    if (quickSuccessfulFilterRef.current !== filterKey) {
+      setQuickSummariesData({ from, to, dates: [], rows: [] });
+      setQuickLoadedAt(null);
+    }
     setQuickSummariesLoading(true);
     setQuickSummariesError('');
     try {
       const query = new URLSearchParams({ from, to });
       if (groupId) query.set('group_id', String(groupId));
       const data = await requestJson(`/api/schedule/quick-summaries?${query.toString()}`);
+      if (requestId !== quickRequestRef.current) return;
+      quickSuccessfulFilterRef.current = filterKey;
+      setQuickLoadedAt(new Date());
       setQuickSummariesData({
         from: String(data?.from || from),
         to: String(data?.to || to),
@@ -373,17 +385,12 @@ export default function AttendancePage() {
         rows: Array.isArray(data?.rows) ? data.rows : [],
       });
     } catch (error) {
+      if (requestId !== quickRequestRef.current) return;
       setQuickSummariesError(
         error.message || 'Failed to load quick summaries for selected date range.'
       );
-      setQuickSummariesData({
-        from,
-        to,
-        dates: buildDateRange(from, to),
-        rows: [],
-      });
     } finally {
-      setQuickSummariesLoading(false);
+      if (requestId === quickRequestRef.current) setQuickSummariesLoading(false);
     }
   }, [from, to, groupId]);
 
@@ -428,6 +435,9 @@ export default function AttendancePage() {
   useEffect(() => {
     if (activeTab !== 'quick_summaries') return;
     loadQuickSummaries();
+    return () => {
+      quickRequestRef.current += 1;
+    };
   }, [activeTab, loadQuickSummaries]);
 
   useEffect(() => {
@@ -1313,147 +1323,149 @@ export default function AttendancePage() {
           {lastLoadedAt.toLocaleTimeString(displayLocale)}
         </p>
       )}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <section className="ui-card-shell p-4">
-          <div className="mb-4 flex items-center gap-2">
-            <PieChart className="h-4 w-4 text-cyan-300" />
-            <h2 className="text-sm font-semibold text-foreground">
-              {t('attendancePage.interactive.pieTitle')}
-            </h2>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-[180px,1fr] sm:items-center">
-            <div
-              className="relative mx-auto h-40 w-40"
-              aria-label={t('attendancePage.interactive.pieTitle')}
-              role="img"
-            >
-              <SvgPieChart data={pieSeries} onSegmentClick={handlePieClick} size={160} />
-              <div className="pointer-events-none absolute inset-0 m-auto flex h-24 w-24 items-center justify-center rounded-full border border-border bg-background text-center">
-                <div>
-                  <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                    {t('attendancePage.interactive.pieRowsLabel')}
-                  </p>
-                  <p className="font-mono text-xl font-bold text-foreground">{pieTotal}</p>
+      {activeTab === 'summary' && lastLoadedAt && rows.length > 0 && (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <section className="ui-card-shell p-4">
+            <div className="mb-4 flex items-center gap-2">
+              <PieChart className="h-4 w-4 text-cyan-300" />
+              <h2 className="text-sm font-semibold text-foreground">
+                {t('attendancePage.interactive.pieTitle')}
+              </h2>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-[180px,1fr] sm:items-center">
+              <div
+                className="relative mx-auto h-40 w-40"
+                aria-label={t('attendancePage.interactive.pieTitle')}
+                role="img"
+              >
+                <SvgPieChart data={pieSeries} onSegmentClick={handlePieClick} size={160} />
+                <div className="pointer-events-none absolute inset-0 m-auto flex h-24 w-24 items-center justify-center rounded-full border border-border bg-background text-center">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                      {t('attendancePage.interactive.pieRowsLabel')}
+                    </p>
+                    <p className="font-mono text-xl font-bold text-foreground">{pieTotal}</p>
+                  </div>
                 </div>
               </div>
+              <div className="space-y-2">
+                {pieSeries.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t('attendancePage.interactive.pieEmpty')}
+                  </p>
+                ) : (
+                  pieSeries.map((item) => {
+                    const isSelected = drilldownState.status === item.key;
+                    const isFaded = drilldownState.status && drilldownState.status !== item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => handlePieClick(item)}
+                        className={`ui-card-muted flex w-full items-center justify-between px-3 py-2 text-xs text-left transition ${isSelected ? 'ring-1 ring-border' : ''} ${isFaded ? 'opacity-40' : 'opacity-100'}`}
+                      >
+                        <span className="flex items-center gap-2 text-foreground">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          {String(item.label || item.key)}
+                        </span>
+                        <span className="font-mono text-sm text-foreground">{item.value}</span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
-            <div className="space-y-2">
-              {pieSeries.length === 0 ? (
+          </section>
+
+          <section className="ui-card-shell p-4">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="h-4 w-4 text-cyan-300" />
+                <h2 className="text-sm font-semibold text-foreground">
+                  {t('attendancePage.interactive.barTitle')}
+                </h2>
+              </div>
+              {(drilldownState.status || drilldownState.group) && (
+                <button
+                  type="button"
+                  onClick={clearDrilldownFilters}
+                  className="ui-btn-secondary min-h-0 px-2 py-1 text-xs"
+                >
+                  {t('attendancePage.interactive.clearDrilldown')}
+                </button>
+              )}
+            </div>
+            <div className="space-y-4">
+              <div className="h-[220px]">
+                <SvgBarChart
+                  data={barRows}
+                  onBarClick={handleBarClick}
+                  targetLine={barHasUniformTarget ? barUniformTargetValue : null}
+                />
+              </div>
+              {barRows.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  {t('attendancePage.interactive.pieEmpty')}
+                  {t('attendancePage.interactive.barEmpty')}
                 </p>
               ) : (
-                pieSeries.map((item) => {
-                  const isSelected = drilldownState.status === item.key;
-                  const isFaded = drilldownState.status && drilldownState.status !== item.key;
+                barRows.map((row) => {
+                  const isSelected = drilldownState.group === row.label;
+                  const isFaded = drilldownState.group && drilldownState.group !== row.label;
+                  const minimumHours = toSafeNumber(row?.prediction_context?.minimum_hours);
+                  const targetPct =
+                    row.value > 0 && minimumHours > 0
+                      ? Math.min(100, (minimumHours / row.value) * 100)
+                      : 0;
                   return (
                     <button
-                      key={item.key}
+                      key={row.id}
                       type="button"
-                      onClick={() => handlePieClick(item)}
-                      className={`ui-card-muted flex w-full items-center justify-between px-3 py-2 text-xs text-left transition ${isSelected ? 'ring-1 ring-border' : ''} ${isFaded ? 'opacity-40' : 'opacity-100'}`}
+                      onClick={() => handleBarClick(row)}
+                      className={`ui-card-muted flex w-full flex-col gap-2 px-3 py-3 text-left transition ${isSelected ? 'ring-1 ring-border' : ''} ${isFaded ? 'opacity-40' : 'opacity-100'}`}
                     >
-                      <span className="flex items-center gap-2 text-foreground">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: item.color }}
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-foreground">{row.label}</span>
+                        <span className="font-mono text-foreground">{row.value}</span>
+                      </div>
+                      <div className="relative h-2 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-cyan-400/70"
+                          style={{
+                            width: `${barMax > 0 ? Math.min(100, (row.value / barMax) * 100) : 0}%`,
+                          }}
                         />
-                        {String(item.label || item.key)}
-                      </span>
-                      <span className="font-mono text-sm text-foreground">{item.value}</span>
+                        {targetPct > 0 && (
+                          <span
+                            className="absolute inset-y-0 w-px bg-amber-300"
+                            style={{ left: `${targetPct}%` }}
+                            title={t('attendancePage.interactive.targetTooltip').replace(
+                              '{{hours}}',
+                              String(minimumHours)
+                            )}
+                          />
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        <span>{row?.prediction_context?.year_month || '-'}</span>
+                        <span>·</span>
+                        <span>{minimumHours > 0 ? `${minimumHours}h` : '-'}</span>
+                        <span>·</span>
+                        <span>{row?.prediction_context?.target_source || '-'}</span>
+                        {row?.prediction_context?.has_mixed_targets ? (
+                          <span>· {t('attendancePage.interactive.mixedTarget')}</span>
+                        ) : null}
+                      </div>
                     </button>
                   );
                 })
               )}
             </div>
-          </div>
-        </section>
-
-        <section className="ui-card-shell p-4">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-cyan-300" />
-              <h2 className="text-sm font-semibold text-foreground">
-                {t('attendancePage.interactive.barTitle')}
-              </h2>
-            </div>
-            {(drilldownState.status || drilldownState.group) && (
-              <button
-                type="button"
-                onClick={clearDrilldownFilters}
-                className="ui-btn-secondary min-h-0 px-2 py-1 text-xs"
-              >
-                {t('attendancePage.interactive.clearDrilldown')}
-              </button>
-            )}
-          </div>
-          <div className="space-y-4">
-            <div className="h-[220px]">
-              <SvgBarChart
-                data={barRows}
-                onBarClick={handleBarClick}
-                targetLine={barHasUniformTarget ? barUniformTargetValue : null}
-              />
-            </div>
-            {barRows.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {t('attendancePage.interactive.barEmpty')}
-              </p>
-            ) : (
-              barRows.map((row) => {
-                const isSelected = drilldownState.group === row.label;
-                const isFaded = drilldownState.group && drilldownState.group !== row.label;
-                const minimumHours = toSafeNumber(row?.prediction_context?.minimum_hours);
-                const targetPct =
-                  row.value > 0 && minimumHours > 0
-                    ? Math.min(100, (minimumHours / row.value) * 100)
-                    : 0;
-                return (
-                  <button
-                    key={row.id}
-                    type="button"
-                    onClick={() => handleBarClick(row)}
-                    className={`ui-card-muted flex w-full flex-col gap-2 px-3 py-3 text-left transition ${isSelected ? 'ring-1 ring-border' : ''} ${isFaded ? 'opacity-40' : 'opacity-100'}`}
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-foreground">{row.label}</span>
-                      <span className="font-mono text-foreground">{row.value}</span>
-                    </div>
-                    <div className="relative h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-cyan-400/70"
-                        style={{
-                          width: `${barMax > 0 ? Math.min(100, (row.value / barMax) * 100) : 0}%`,
-                        }}
-                      />
-                      {targetPct > 0 && (
-                        <span
-                          className="absolute inset-y-0 w-px bg-amber-300"
-                          style={{ left: `${targetPct}%` }}
-                          title={t('attendancePage.interactive.targetTooltip').replace(
-                            '{{hours}}',
-                            String(minimumHours)
-                          )}
-                        />
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                      <span>{row?.prediction_context?.year_month || '-'}</span>
-                      <span>·</span>
-                      <span>{minimumHours > 0 ? `${minimumHours}h` : '-'}</span>
-                      <span>·</span>
-                      <span>{row?.prediction_context?.target_source || '-'}</span>
-                      {row?.prediction_context?.has_mixed_targets ? (
-                        <span>· {t('attendancePage.interactive.mixedTarget')}</span>
-                      ) : null}
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </section>
-      </div>
+          </section>
+        </div>
+      )}
 
       {isLeader && (
         <section className="ui-card-shell p-4">
@@ -1800,6 +1812,8 @@ export default function AttendancePage() {
           <QuickSummariesTable
             loading={quickSummariesLoading}
             error={quickSummariesError}
+            hasData={Boolean(quickLoadedAt)}
+            lastUpdated={quickLoadedAt}
             employees={quickSummaryEmployees}
             dates={quickSummaryDates}
             rowMap={quickSummaryRowMap}
