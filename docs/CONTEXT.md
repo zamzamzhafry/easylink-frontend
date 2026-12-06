@@ -1,7 +1,7 @@
 # CONTEXT
 
 **Status**: Active canonical context spine  
-**Last updated**: 2026-06-07
+**Last updated**: 2026-12-06
 
 This file is primary entrypoint for future contributors and AI agents. Use it before older handoff notes or planning docs.
 
@@ -120,6 +120,25 @@ Additional reference docs:
 - `docs/agent-context/current-project-context.md`
 
 ## Active focus now
+
+### Product decisions confirmed 2026-12-06
+
+- Unit is an existing group with members. Unit accounts are separate from
+  employee/device attendance identities; employee self-service is out of scope.
+- Unit heads draft monthly schedules and revisions; both require HRD/admin
+  approval before publication/effect. Pending revisions retain the published
+  version.
+- Attendance clarification is separate: unit submits evidence, HRD/admin decides;
+  raw scans and computed baseline remain intact alongside reviewed results.
+- HRD/management need scoped dashboards/statistics plus consistent Excel/PDF
+  reports.
+- Interactive prototype feedback uses sample groups and HRD accounts. Target VM
+  connectivity and synchronization contract remain unverified/not implemented.
+- Owner authorizes validated local checkpoint commits through final
+  stabilization; this does not authorize automatic push/deploy, production
+  seeds or DB migrations.
+- Decision anchor: `docs/adr/0004-unit-access-and-approval-workflows.md`.
+- Execution/checklist and dogfood evidence: `docs/master-finisher-2026-12-06.md`.
 
 Current active architectural focus is auth hardening after `HRD01` role-elevation incident.
 
