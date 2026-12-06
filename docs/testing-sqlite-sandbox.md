@@ -24,7 +24,7 @@ not a production dependency. Other Node versions are not validated here.
 
 - `tests/fixtures/unit-sandbox.sql`: SQLite-specific test schema with foreign
   keys, uniqueness, checks and immutable raw scan/submitted snapshot triggers.
-- `tests/helpers/unit-sandbox.js`: test-only prepared SQL and transactional
+- `tests/helpers/unit-sandbox.cjs`: test-only prepared SQL and transactional
   workflow harness; never imported by application/runtime modules.
 - `tests/unit-sandbox.test.js`: executable contract and negative-path assertions.
 - `tests/fixtures/legacy-schema.sql`: separate historical MariaDB DDL fixture.
@@ -55,6 +55,36 @@ new product decision about automatic vs manual publication. `day`/`night` are
 synthetic shift labels, not a complete attendance calculation policy.
 
 ## Not proved yet
+
+### Browser exercise added
+
+With the frontend production build running on loopback port 3000:
+
+```text
+npm run test:db:browser
+```
+
+The browser test starts an ephemeral loopback-only SQLite backend and forwards
+only login/attendance/static UI GETs from the existing app. API requests never
+reach the MySQL/production backend. Login uses a generated, temporary dummy
+password, an in-memory scrypt hash and separate HttpOnly sandbox cookie. Password,
+hash and tokens are not printed, persisted, or included in screenshots/traces.
+
+Playwright exercises wrong password, Unit A login/data isolation, forbidden
+cross-unit read/approval, logout, Unit B login and HR login/approval/publication.
+Chrome DevTools Protocol Runtime/Network events record uncaught exceptions and
+API paths/statuses only. Desktop/mobile screenshots are captured after login,
+with the account visibly labelled SQLite TEST ONLY.
+
+This exercised the real login/sidebar/attendance UI, but a test-only auth backend
+and display-only sample scan projection. It does NOT validate the existing
+MySQL auth/login endpoint or claim correct shift computation/reporting.
+
+The exercise exposed stale sessionStorage on logout, causing login to redirect
+back to root with cached user state. Sidebar now calls `resetSessionCache()`
+before navigating to login; account-switch/logout is a browser regression guard.
+
+### Remaining target gaps
 
 - Existing Next.js API routes, cookies, real login or role derivation.
 - Actual MySQL SQL, engine-specific transactions, locks, JSON/date/collation

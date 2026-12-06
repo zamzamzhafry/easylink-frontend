@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createUnitSandbox } from './helpers/unit-sandbox.js';
+import { createUnitSandbox } from './helpers/unit-sandbox.cjs';
 
 const row = (shift = 'day') => [{ employee_id: 11, date: '2026-12-01', shift }];
 function sandboxTest(name, run) {

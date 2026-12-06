@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils';
 import SettingsModal from '@/components/settings/settings-modal';
 import { canSeeNavItem } from '@/lib/authz/authorization-adapter';
 import { getUIText } from '@/lib/localization/ui-texts';
+import { resetSessionCache } from '@/hooks/use-auth-session';
 
 export default function Sidebar({
   collapsed = false,
@@ -194,6 +195,7 @@ export default function Sidebar({
     } catch {
       // noop
     }
+    resetSessionCache();
     window.location.href = '/login';
   };
 

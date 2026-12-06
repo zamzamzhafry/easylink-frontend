@@ -1,11 +1,12 @@
 // Test-only relational harness. Not imported by app/lib runtime modules.
-import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+const { DatabaseSync } = require('node:sqlite');
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
 
-export function createUnitSandbox() {
+function createUnitSandbox() {
   const db = new DatabaseSync(':memory:', { enableForeignKeyConstraints: true });
   try {
-    db.exec(readFileSync(new URL('../fixtures/unit-sandbox.sql', import.meta.url), 'utf8'));
+    db.exec(readFileSync(resolve(__dirname, '../fixtures/unit-sandbox.sql'), 'utf8'));
     db.exec(`
       INSERT INTO tb_group VALUES (1, 'Sample Unit A'), (2, 'Sample Unit B');
       INSERT INTO auth_accounts VALUES (1, 'sample-unit-a', 'unit'),
@@ -196,3 +197,4 @@ export function createUnitSandbox() {
     },
   };
 }
+module.exports = { createUnitSandbox };
