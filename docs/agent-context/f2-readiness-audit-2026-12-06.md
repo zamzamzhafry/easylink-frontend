@@ -30,6 +30,12 @@ read-only; it does not change production auth or schema.
 
 ## Schema readiness
 
+**Discovery update:** ignored local migrations and a full April SQL dump were
+found in the main parent repo. A privacy-safe empty fixture now lives in
+`tests/fixtures/legacy-schema.sql`. See
+[SQL discovery](../research/sql-discovery-2026-12-06.md). Historical table DDL is
+available; current production schema and engine import remain unverified.
+
 The repository's `auth_group_shift_revision.sql` only adds shift fields and
 `tb_user_group_access`. It does not define `tb_schedule_revision_requests` or
 the application-account tables. The clean-slate migration does not establish
