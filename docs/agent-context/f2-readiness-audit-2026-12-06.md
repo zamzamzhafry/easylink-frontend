@@ -70,6 +70,10 @@ Do not grant an employee-linked identity just to satisfy a legacy revision route
 
 ## Remaining external/business gates
 
+Local test-engine blocker is now resolved by `node:sqlite` in-memory sandbox.
+See [testing profile](../testing-sqlite-sandbox.md). Existing production routes
+and MySQL compatibility remain unverified; the sandbox is not an API cutover.
+
 - Target DB schema and runtime access are unavailable, not a failed code test.
 - Prototype/VM URL, deployment version and direction of synchronization are not
   established. No connection/sync/deploy performed.

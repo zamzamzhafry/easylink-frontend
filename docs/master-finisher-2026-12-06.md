@@ -322,6 +322,8 @@ referensi yang disepakati. Ini target, bukan hasil benchmark sesi ini.
 - [ ] Inventarisasi prototype/VM dan sahkan kontrak sinkronisasi per domain.
 - [ ] Sahkan aturan rekonsiliasi shift dan data yang belum final.
 - [ ] Audit mapping perangkat, cardinality group, lane login dan schema target.
+- [x] Siapkan SQLite in-memory dengan sample dua unit/HR dan regression kontrak
+  scope, proposal approval/publication, rollback dan klarifikasi terpisah.
 - [ ] Catat baseline latency/query/payload di lingkungan private yang nyata.
 
 Lulus: satu kontrak bisnis dan akses; tidak ada identitas implisit dari PIN.
@@ -397,6 +399,10 @@ terpisah, bukan diklaim selesai dari mock. Item keputusan yang disahkan boleh
 ditandai selesai tanpa mengklaim implementasinya selesai.
 
 ## Bukti dogfood sesi ini
+
+SQLite sandbox: lihat `docs/testing-sqlite-sandbox.md`. Engine testing lokal
+berjalan tanpa server DB; harness test-only belum terhubung ke endpoint aplikasi.
+Historical MariaDB fixture tetap terpisah dan belum dibuktikan import engine.
 
 - `npm test`: 90 lulus.
 - `npm run typecheck`: lulus.
