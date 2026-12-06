@@ -328,10 +328,11 @@ Lulus: satu kontrak bisnis dan akses; tidak ada identitas implisit dari PIN.
 
 ### F1 — Pulihkan usability yang terkonfirmasi
 
-- [ ] Perbaiki shell mobile/tablet dan responsive attendance shared rendering.
-- [ ] Tutup Admin Ops default; diagnosis opt-in dan akses keyboard benar.
-- [ ] Error auth/data persisten dengan retry, retained data dan stale label.
-- [ ] Perbaiki empty pagination dan test redirect yang membawa query.
+- [x] Perbaiki shell mobile/tablet dan responsive attendance shared rendering.
+- [x] Tutup Admin Ops default; diagnosis opt-in dan akses keyboard benar.
+- [x] Error auth dan Daily Attendance persisten dengan retry dan retained data.
+- [ ] Terapkan retained data/stale/error ke Quick Summaries dan halaman lain.
+- [x] Perbaiki empty pagination dan test redirect yang membawa query.
 - [ ] Uji viewport 390, 768, 1024 dan 1440, dark/light dan bahasa operator.
 
 Lulus: tidak ada horizontal overflow dokumen; konten tidak tertutup; fetch gagal

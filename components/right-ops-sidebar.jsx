@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Bell, ChevronLeft, ChevronRight, Clock3, RefreshCw, ShieldCheck } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Fragment } from 'react';
 import { useAppLocale } from '@/components/app-shell';
 import { getUIText } from '@/lib/localization/ui-texts';
@@ -154,6 +154,7 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
   );
 
   const isAdmin = Boolean(currentUser?.is_admin);
+  const dialogRef = useRef(null);
   const needsScanlogDetails =
     !collapsed && (expandedSections.scanlog || expandedSections.migration);
   const needsMachineDetails = !collapsed && expandedSections.machine;
@@ -161,12 +162,32 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
   useEffect(() => {
     if (collapsed || !onToggle) return undefined;
 
+    const previousFocus = document.activeElement;
+    const controls = () =>
+      [...(dialogRef.current?.querySelectorAll('button, a[href]') || [])].filter(
+        (node) => node.getClientRects().length && !node.disabled
+      );
+    controls()[0]?.focus();
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') onToggle();
+      if (event.key !== 'Tab') return;
+      const nodes = controls();
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
   }, [collapsed, onToggle]);
 
   const refreshData = useCallback(async () => {
@@ -271,6 +292,7 @@ export default function RightOpsSidebar({ currentUser, collapsed = false, onTogg
         aria-label={actionTexts.closeOverlay}
       />
       <aside
+        ref={dialogRef}
         className={cn(
           'app-right-sidebar fixed inset-y-0 right-0 z-40 hidden flex-col border-l border-border bg-card/95 backdrop-blur transition-all duration-300 xl:flex',
           'w-80 p-4 shadow-2xl shadow-black/45'

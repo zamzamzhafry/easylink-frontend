@@ -232,6 +232,10 @@ export default function AttendancePage() {
   });
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [attendanceError, setAttendanceError] = useState('');
+  const [lastLoadedAt, setLastLoadedAt] = useState(null);
+  const attendanceRequestRef = useRef(0);
+  const successfulFilterRef = useRef('');
   const [editing, setEditing] = useState(null);
   const [employeeFilter, setEmployeeFilter] = useState('');
   const [incompleteOnly, setIncompleteOnly] = useState(false);
@@ -262,13 +266,36 @@ export default function AttendancePage() {
   );
 
   const load = useCallback(async () => {
+    const requestId = ++attendanceRequestRef.current;
+    const filterKey = JSON.stringify([
+      from,
+      to,
+      groupId,
+      drilldownState.status,
+      drilldownState.group,
+    ]);
+    if (successfulFilterRef.current !== filterKey) {
+      setRows([]);
+      setLastLoadedAt(null);
+      setScopePayload({ cumulative_summary: null, prediction_context: null });
+      setInteractiveReport({
+        filters: null,
+        series: { pie: [], bar: [] },
+        drilldown: { rows: [], total: 0 },
+        metadata: { totalRecords: 0, availableGroups: [], availableEmployees: [] },
+      });
+    }
     setLoading(true);
+    setAttendanceError('');
     try {
       const query = new URLSearchParams({ from, to, reporting: 'interactive' });
       if (groupId) query.set('group_id', groupId);
       if (drilldownState.status) query.set('drilldown_status', drilldownState.status);
       if (drilldownState.group) query.set('drilldown_group', drilldownState.group);
       const data = await requestJson(`/api/attendance?${query.toString()}`);
+      if (requestId !== attendanceRequestRef.current) return;
+      successfulFilterRef.current = filterKey;
+      setLastLoadedAt(new Date());
       const nextRows = Array.isArray(data) ? data : Array.isArray(data?.rows) ? data.rows : [];
       setRows(nextRows);
       setScopePayload({
@@ -319,20 +346,14 @@ export default function AttendancePage() {
             }
       );
     } catch (error) {
-      setRows([]);
-      setScopePayload({ cumulative_summary: null, prediction_context: null });
-      setInteractiveReport({
-        filters: null,
-        series: { pie: [], bar: [] },
-        drilldown: { rows: [], total: 0 },
-        metadata: { totalRecords: 0, availableGroups: [], availableEmployees: [] },
-      });
+      if (requestId !== attendanceRequestRef.current) return;
+      setAttendanceError(error.message || tRef.current('reportPage.errors.fetchFailed'));
       warningRef.current(
         error.message || tRef.current('reportPage.errors.fetchFailed'),
         tRef.current('reportPage.errors.requestFailed')
       );
     } finally {
-      setLoading(false);
+      if (requestId === attendanceRequestRef.current) setLoading(false);
     }
   }, [drilldownState.group, drilldownState.status, from, to, groupId]);
 
@@ -399,6 +420,9 @@ export default function AttendancePage() {
 
   useEffect(() => {
     load();
+    return () => {
+      attendanceRequestRef.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -767,10 +791,11 @@ export default function AttendancePage() {
   };
 
   const summaryMeta = pageMeta(filteredSummaryRows.length);
+  const effectiveSummaryPage = Math.min(summaryPage, summaryMeta.pages);
 
   const pagedSummaryRows = filteredSummaryRows.slice(
-    (summaryPage - 1) * rowsPerPage,
-    summaryPage * rowsPerPage
+    (effectiveSummaryPage - 1) * rowsPerPage,
+    effectiveSummaryPage * rowsPerPage
   );
 
   const selectedGroupLabel = useMemo(() => {
@@ -1132,7 +1157,7 @@ export default function AttendancePage() {
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground">
       <div>
         {getUIText('attendancePage.pager.showing', resolvedLocale)
-          .replace('{{from}}', String((page - 1) * rowsPerPage + 1))
+          .replace('{{from}}', String(meta.total === 0 ? 0 : (page - 1) * rowsPerPage + 1))
           .replace('{{to}}', String(Math.min(page * rowsPerPage, meta.total)))
           .replace('{{total}}', String(meta.total))}
       </div>
@@ -1161,7 +1186,7 @@ export default function AttendancePage() {
   );
 
   return (
-    <div className="ui-page-shell max-w-7xl space-y-6 p-6">
+    <div className="ui-page-shell min-w-0 max-w-7xl space-y-6 p-0 sm:p-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mb-1 text-xs font-mono uppercase tracking-widest text-[hsl(var(--primary))]">
@@ -1256,6 +1281,38 @@ export default function AttendancePage() {
         refreshDisabled={loading || quickSummariesLoading}
       />
 
+      {attendanceError && activeTab === 'summary' && (
+        <section
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-card p-4"
+        >
+          <div>
+            <p className="font-semibold text-foreground">
+              {resolvedLocale === 'id'
+                ? 'Data absensi belum dapat diperbarui'
+                : 'Unable to update attendance'}
+            </p>
+            <p className="break-words text-sm text-muted-foreground">{attendanceError}</p>
+            {lastLoadedAt && (
+              <p className="text-xs text-muted-foreground">
+                {resolvedLocale === 'id'
+                  ? 'Menampilkan data terakhir; belum diperbarui.'
+                  : 'Showing previous data; it may be out of date.'}
+              </p>
+            )}
+          </div>
+          <Button onClick={() => void load()} disabled={loading}>
+            {resolvedLocale === 'id' ? 'Coba lagi' : 'Try again'}
+          </Button>
+        </section>
+      )}
+      {lastLoadedAt && activeTab === 'summary' && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {loading ? (resolvedLocale === 'id' ? 'Memperbarui… ' : 'Updating… ') : ''}
+          {resolvedLocale === 'id' ? 'Tampilan diperbarui: ' : 'View updated: '}
+          {lastLoadedAt.toLocaleTimeString(displayLocale)}
+        </p>
+      )}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section className="ui-card-shell p-4">
           <div className="mb-4 flex items-center gap-2">
@@ -1713,13 +1770,14 @@ export default function AttendancePage() {
           </section>
           <div className="ui-table-shell">
             <AttendanceTable
-              loading={loading}
+              loading={loading && !lastLoadedAt}
+              error={!lastLoadedAt ? attendanceError : null}
               rows={pagedSummaryRows}
               holidayMap={holidayMap}
               onEdit={canEditNotes ? setEditing : null}
               showReviewDetails={isAdmin}
             />
-            {renderPager(summaryPage, setSummaryPage, summaryMeta)}
+            {renderPager(effectiveSummaryPage, setSummaryPage, summaryMeta)}
           </div>
         </div>
       )}

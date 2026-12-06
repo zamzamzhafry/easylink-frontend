@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   Activity,
@@ -30,6 +30,7 @@ import {
   Timer,
   UserCog,
   Users,
+  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import SettingsModal from '@/components/settings/settings-modal';
@@ -46,7 +47,45 @@ export default function Sidebar({
   onLocaleChange,
   viewMode = 'auto',
   onViewModeCycle,
+  mobileOpen = false,
+  onMobileClose,
 }) {
+  const navRef = useRef(null);
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const root = navRef.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const controls = () =>
+      [...root.querySelectorAll('button, a[href], input, select')].filter(
+        (node) => node.getClientRects().length && !node.disabled
+      );
+    controls()[0]?.focus();
+    const handleKey = (event) => {
+      if (event.key === 'Escape') onMobileClose?.();
+      if (event.key !== 'Tab') return;
+      const nodes = controls();
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    const resize = () => {
+      if (window.innerWidth >= 768) onMobileClose?.();
+    };
+    document.addEventListener('keydown', handleKey);
+    window.addEventListener('resize', resize);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('resize', resize);
+    };
+  }, [mobileOpen, onMobileClose]);
   const path = usePathname();
   const resolvedLocale = locale === 'id' ? 'id' : 'en';
   const t = useCallback((path) => getUIText(path, resolvedLocale), [resolvedLocale]);
@@ -160,16 +199,28 @@ export default function Sidebar({
 
   return (
     <aside
+      ref={navRef}
+      id="app-navigation"
+      aria-label={resolvedLocale === 'id' ? 'Navigasi utama' : 'Main navigation'}
       className={cn(
-        'app-sidebar fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-800 bg-slate-900 transition-all duration-200',
-        collapsed ? 'w-20' : 'w-60'
+        'app-sidebar fixed inset-y-0 left-0 z-40 flex-col border-r border-slate-800 bg-slate-900 transition-all duration-200',
+        mobileOpen ? 'flex w-60' : 'hidden md:flex',
+        collapsed && !mobileOpen ? 'w-20' : 'w-60'
       )}
     >
       <div className="app-sidebar-header flex h-16 items-center border-b border-slate-800 px-3">
         <button
           type="button"
+          onClick={onMobileClose}
+          aria-label={resolvedLocale === 'id' ? 'Tutup navigasi' : 'Close navigation'}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border md:hidden"
+        >
+          <X className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
           onClick={onToggle}
-          className="app-sidebar-toggle inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
+          className="app-sidebar-toggle hidden h-9 w-9 items-center justify-center rounded-lg border border-slate-700 text-slate-300 transition-colors hover:border-slate-500 hover:text-white md:inline-flex"
           title={
             collapsed ? t('sidebar.actions.expandSidebar') : t('sidebar.actions.collapseSidebar')
           }

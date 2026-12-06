@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const adminLoginId =
-  process.env.PLAYWRIGHT_ADMIN_LOGIN ?? process.env.ADMIN_LOGIN_ID ?? 'admin001';
+const adminLoginId = process.env.PLAYWRIGHT_ADMIN_LOGIN ?? process.env.ADMIN_LOGIN_ID ?? 'admin001';
 const adminPassword =
   process.env.PLAYWRIGHT_ADMIN_PASSWORD ?? process.env.ADMIN_PASSWORD ?? 'password123';
 
@@ -27,6 +26,6 @@ test('machine page loads for admin', async ({ page }) => {
 
 test('non-admin is redirected away from machine page', async ({ page }) => {
   await page.goto('/machine');
-  await page.waitForURL('**/login');
+  await page.waitForURL(/\/login(?:\?|$)/);
   await expect(page).toHaveURL(/login/);
 });

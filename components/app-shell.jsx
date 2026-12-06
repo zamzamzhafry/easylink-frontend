@@ -17,6 +17,7 @@ import { getUIText } from '@/lib/localization/ui-texts';
 import { cn } from '@/lib/utils';
 import useAuthSession from '@/hooks/use-auth-session';
 import useViewMode from '@/hooks/use-view-mode';
+import { Menu } from 'lucide-react';
 
 const STORAGE_KEY = 'easylink_sidebar_collapsed';
 const RIGHT_SIDEBAR_STORAGE_KEY = 'easylink_right_sidebar_collapsed';
@@ -29,6 +30,10 @@ const AppLocaleContext = createContext({
   locale: 'en',
   setLocale: () => {},
 });
+const AppViewModeContext = createContext('auto');
+export function useAppViewMode() {
+  return useContext(AppViewModeContext);
+}
 
 function resolveAppLocale(locale) {
   if (!locale) return 'en';
@@ -48,15 +53,23 @@ export default function AppShell({ children }) {
   const router = useRouter();
   const isLoginPage = pathname === '/login';
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileNavTriggerRef = useRef(null);
   const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(() => {
-    if (typeof window === 'undefined' || isLoginPage) return false;
+    if (typeof window === 'undefined' || isLoginPage) return true;
     try {
-      return window.localStorage.getItem(RIGHT_SIDEBAR_STORAGE_KEY) === '1';
+      return window.localStorage.getItem(RIGHT_SIDEBAR_STORAGE_KEY) !== '0';
     } catch {
-      return false;
+      return true;
     }
   });
-  const { user: hookUser, loading: hookLoading, statusCode: hookStatusCode } = useAuthSession();
+  const {
+    user: hookUser,
+    loading: hookLoading,
+    statusCode: hookStatusCode,
+    error: sessionError,
+    refresh: retrySession,
+  } = useAuthSession();
   const authUser = isLoginPage ? null : hookUser;
   const authLoading = isLoginPage ? false : hookLoading;
   const [theme, setTheme] = useState('dark');
@@ -157,11 +170,20 @@ export default function AppShell({ children }) {
     if (isLoginPage) return;
     try {
       const saved = window.localStorage.getItem(RIGHT_SIDEBAR_STORAGE_KEY);
-      setRightSidebarCollapsed(saved === '1');
+      setRightSidebarCollapsed(saved !== '0');
     } catch {
       // noop
     }
   }, [isLoginPage]);
+
+  const closeMobileNav = useCallback(() => {
+    setMobileNavOpen(false);
+    mobileNavTriggerRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (isLoginPage || authLoading) return;
@@ -234,6 +256,34 @@ export default function AppShell({ children }) {
   }
 
   if (!authUser) {
+    if (hookStatusCode !== 401) {
+      const id = locale === 'id';
+      return (
+        <main className="flex min-h-screen items-center justify-center p-6">
+          <section
+            role="alert"
+            className="app-shell-status w-full max-w-md space-y-3 rounded-xl border border-border bg-card p-5 text-foreground"
+          >
+            <h1 className="font-semibold">
+              {id ? 'Sesi belum dapat diperiksa' : 'Unable to check your session'}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {hookStatusCode === 429
+                ? id
+                  ? 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.'
+                  : 'Too many requests. Wait a moment, then try again.'
+                : id
+                  ? 'Koneksi bermasalah. Anda tidak dialihkan ke login.'
+                  : 'The connection failed. You have not been redirected to login.'}
+            </p>
+            <p className="break-words text-xs text-muted-foreground">{sessionError}</p>
+            <button type="button" onClick={() => void retrySession()} className="btn-outline">
+              {id ? 'Coba lagi' : 'Try again'}
+            </button>
+          </section>
+        </main>
+      );
+    }
     const redirectText = getUIText('appShell.redirecting', locale);
     return (
       <main className="flex min-h-screen items-center justify-center p-6">
@@ -246,34 +296,62 @@ export default function AppShell({ children }) {
 
   return (
     <AppLocaleContext.Provider value={localeContextValue}>
-      <Fragment key={remountKey}>
-        <Sidebar
-          collapsed={collapsed}
-          onToggle={toggleSidebar}
-          currentUser={authUser}
-          theme={theme}
-          onThemeToggle={toggleTheme}
-          locale={locale}
-          onLocaleChange={handleLocaleChange}
-          viewMode={viewMode}
-          onViewModeCycle={cycleViewMode}
-        />
-        <main
-          className={cn(
-            'app-shell-main min-h-screen p-6 transition-all duration-200',
-            collapsed ? 'ml-20' : 'ml-60'
+      <AppViewModeContext.Provider value={viewMode}>
+        <Fragment key={remountKey}>
+          <header className="flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:hidden">
+            <button
+              ref={mobileNavTriggerRef}
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label={locale === 'id' ? 'Buka navigasi' : 'Open navigation'}
+              aria-expanded={mobileNavOpen}
+              aria-controls="app-navigation"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <span className="font-semibold text-foreground">EasyLink</span>
+            <span className="ml-auto truncate text-xs text-muted-foreground">{authUser.nama}</span>
+          </header>
+          {mobileNavOpen && (
+            <button
+              type="button"
+              onClick={closeMobileNav}
+              aria-label={locale === 'id' ? 'Tutup navigasi' : 'Close navigation'}
+              className="fixed inset-0 z-30 bg-black/40 md:hidden"
+              tabIndex={-1}
+            />
           )}
-        >
-          {children}
-        </main>
-        {showRightSidebar && (
-          <RightOpsSidebar
+          <Sidebar
+            mobileOpen={mobileNavOpen}
+            onMobileClose={closeMobileNav}
+            collapsed={mobileNavOpen ? false : collapsed}
+            onToggle={toggleSidebar}
             currentUser={authUser}
-            collapsed={rightSidebarCollapsed}
-            onToggle={toggleRightSidebar}
+            theme={theme}
+            onThemeToggle={toggleTheme}
+            locale={locale}
+            onLocaleChange={handleLocaleChange}
+            viewMode={viewMode}
+            onViewModeCycle={cycleViewMode}
           />
-        )}
-      </Fragment>
+          <main
+            className={cn(
+              'app-shell-main min-w-0 min-h-screen p-4 md:p-6 transition-all duration-200',
+              collapsed ? 'md:ml-20' : 'md:ml-60'
+            )}
+          >
+            {children}
+          </main>
+          {showRightSidebar && (
+            <RightOpsSidebar
+              currentUser={authUser}
+              collapsed={rightSidebarCollapsed}
+              onToggle={toggleRightSidebar}
+            />
+          )}
+        </Fragment>
+      </AppViewModeContext.Provider>
     </AppLocaleContext.Provider>
   );
 }
