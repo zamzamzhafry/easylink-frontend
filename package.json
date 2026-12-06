@@ -10,6 +10,7 @@
     "test": "node --test \"tests/*.test.js\"",
     "test:db": "node --test tests/unit-sandbox.test.js",
     "test:db:browser": "playwright test tests/sandbox-login.spec.ts --workers=1",
+    "test:ui:smoke": "playwright test tests/all-pages-smoke.spec.ts --workers=1",
     "migration:v3": "node scripts/migration-v3-orchestrator.mjs",
     "seed:v3:roles": "node scripts/seed-v3-role-fixtures.mjs",
     "qa:tooling": "npx -y chrome-devtools-mcp@latest --help && npx -y next-devtools-mcp@latest --help && npx -y playwright@latest --version",

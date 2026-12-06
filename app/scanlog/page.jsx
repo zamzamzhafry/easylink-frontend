@@ -362,7 +362,7 @@ export default function ScanlogPage() {
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0 max-w-full">
               <label
                 htmlFor="scanlog-source"
                 className="mb-1 block text-[11px] font-medium text-slate-500"
@@ -382,7 +382,7 @@ export default function ScanlogPage() {
                   setReloadToken((value) => value + 1);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none"
+                className="w-full max-w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none"
               >
                 <option value="canonical">Canonical Linux Store (tb_scanlog_safe_events)</option>
                 <option value="legacy">Legacy Scanlog Table (tb_scanlog)</option>
@@ -400,7 +400,7 @@ export default function ScanlogPage() {
             </button>
 
             {/* Quick presets */}
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex flex-wrap items-center gap-2">
               {PRESETS.map((p) => (
                 <button
                   key={p.label}

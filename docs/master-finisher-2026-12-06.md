@@ -339,6 +339,9 @@ Lulus: satu kontrak bisnis dan akses; tidak ada identitas implisit dari PIN.
 - [x] Users/Scan Log: retained fetch paginated berdasarkan resource key dan
   abaikan respons aborted/obsolete; Scan Log retry diverifikasi.
 - [x] Ringkas chart kosong; verifikasi pesan sesi Bahasa Indonesia.
+- [x] Smoke 14 halaman desktop/mobile dan API outage; tab Schedule/Profile,
+  unduhan Analytics Excel/PDF dan login SQLite/DevTools. Lihat
+  `docs/ui-smoke-2026-12-06.md` untuk batas fixture vs E2E backend.
 - [x] Perbaiki empty pagination dan test redirect yang membawa query.
 - [ ] Uji viewport 390, 768, 1024 dan 1440, dark/light dan bahasa operator.
 
