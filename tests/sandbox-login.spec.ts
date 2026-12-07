@@ -9,19 +9,33 @@ test('SQLite dummy login, unit isolation, HR publication and Chrome DevTools evi
   test.setTimeout(90_000);
   // Ephemeral credential: never printed, persisted, put in screenshots or traces.
   const password = randomBytes(24).toString('hex');
-  const server = await startSandboxBrowserServer({ password });
+  const frontend = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
+  const server = await startSandboxBrowserServer({ password, frontend });
   const context = await browser.newContext();
   const page = await context.newPage();
   const devtools = await context.newCDPSession(page);
   const exceptions: string[] = [];
-  const apiResponses: Array<{ path: string; status: number }> = [];
+  const browserApiResponses: Array<{ method: string; path: string; status: number }> = [];
   await devtools.send('Runtime.enable');
   await devtools.send('Network.enable');
   devtools.on('Runtime.exceptionThrown', (event) => exceptions.push(event.exceptionDetails.text));
   devtools.on('Network.responseReceived', (event) => {
     const url = new URL(event.response.url);
     if (url.pathname.startsWith('/api/'))
-      apiResponses.push({ path: url.pathname, status: event.response.status });
+      browserApiResponses.push({
+        method: 'observed-response',
+        path: url.pathname,
+        status: event.response.status,
+      });
+  });
+  page.on('response', async (response) => {
+    if (response.status() < 400 || !new URL(response.url()).pathname.startsWith('/api/')) return;
+    const url = new URL(response.url());
+    browserApiResponses.push({
+      method: response.request().method(),
+      path: `${url.pathname}#error`,
+      status: response.status(),
+    });
   });
   const login = async (loginId: string) => {
     await page.goto(`${server.url}/login?next=%2Fattendance`);
@@ -98,18 +112,51 @@ test('SQLite dummy login, unit isolation, HR publication and Chrome DevTools evi
     await page.screenshot({ path: testInfo.outputPath('hr-attendance.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('dl').getByText('Sample Employee B')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('hr-attendance-mobile.png'), fullPage: true });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath('hr-attendance-mobile.png'),
+      fullPage: true,
+    });
     expect(exceptions).toEqual([]);
-    expect(apiResponses.some((r) => r.path === '/api/auth/login' && r.status === 200)).toBe(true);
+    expect(
+      server.requestLog.some(
+        (r: { path: string; status: number }) => r.path === '/api/auth/login' && r.status === 200
+      )
+    ).toBe(true);
+    expect(
+      server.requestLog.some(
+        (r: { path: string; status: number }) => r.path === '/api/attendance' && r.status === 200
+      )
+    ).toBe(true);
+    expect(
+      server.requestLog.some(
+        (r: { path: string; status: number }) =>
+          r.path.includes('/api/sandbox/proposals/') && r.status === 200
+      )
+    ).toBe(true);
     await testInfo.attach('chrome-devtools-evidence', {
       contentType: 'application/json',
-      body: Buffer.from(JSON.stringify({ exceptions, apiResponses }, null, 2)),
+      body: Buffer.from(
+        JSON.stringify(
+          { exceptions, browserApiResponses, sandboxApiResponses: server.requestLog },
+          null,
+          2
+        )
+      ),
     });
-    await writeFile(testInfo.outputPath('chrome-devtools-evidence.json'), JSON.stringify({ exceptions, apiResponses }, null, 2));
+    await writeFile(
+      testInfo.outputPath('chrome-devtools-evidence.json'),
+      JSON.stringify(
+        { exceptions, browserApiResponses, sandboxApiResponses: server.requestLog },
+        null,
+        2
+      )
+    );
   } finally {
-    await devtools.detach();
-    await context.close();
-    await server.close();
+    await devtools.detach().catch(() => undefined);
+    await context.close().catch(() => undefined);
+    await server.close().catch(() => undefined);
   }
 });

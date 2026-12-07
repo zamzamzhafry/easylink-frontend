@@ -20,6 +20,7 @@ async function startSandboxBrowserServer({
   const passwordHash = scryptSync(password, salt, 64);
   const sessions = new Map();
   const attempts = new Map();
+  const requestLog = [];
   const json = (response, status, data, headers = {}) => {
     response.writeHead(status, {
       'Content-Type': 'application/json',
@@ -77,8 +78,17 @@ async function startSandboxBrowserServer({
     })),
   });
   const server = createServer(async (request, response) => {
+    const requestUrl = new URL(request.url, 'http://127.0.0.1');
+    const requestMethod = request.method;
+    const record = (status, reason = undefined) =>
+      requestLog.push({
+        method: requestMethod,
+        path: requestUrl.pathname,
+        status,
+        ...(reason ? { reason } : {}),
+      });
     try {
-      const url = new URL(request.url, 'http://127.0.0.1');
+      const url = requestUrl;
       if (url.pathname.startsWith('/api/')) {
         // Same-origin writes only. No permissive CORS, no production forwarding.
         if (
@@ -86,12 +96,15 @@ async function startSandboxBrowserServer({
           request.headers.origin &&
           request.headers.origin !== `http://${request.headers.host}`
         ) {
+          record(403);
           return json(response, 403, { ok: false, error: 'Forbidden origin' });
         }
         if (url.pathname === '/api/auth/login' && request.method === 'POST') {
           const count = attempts.get(request.socket.remoteAddress) || 0;
-          if (count >= 20)
+          if (count >= 20) {
+            record(429);
             return json(response, 429, { ok: false, error: 'Sandbox attempt limit' });
+          }
           attempts.set(request.socket.remoteAddress, count + 1);
           const input = await body(request);
           const account =
@@ -105,10 +118,13 @@ async function startSandboxBrowserServer({
             salt,
             64
           );
-          if (!account || !timingSafeEqual(candidate, passwordHash))
+          if (!account || !timingSafeEqual(candidate, passwordHash)) {
+            record(401);
             return json(response, 401, { ok: false, error: 'Invalid credentials' });
+          }
           const token = randomBytes(32).toString('hex');
           sessions.set(token, { account: account.id, expires: Date.now() + 900_000 });
+          record(200);
           return json(
             response,
             200,
@@ -124,6 +140,7 @@ async function startSandboxBrowserServer({
             .map((v) => v.trim())
             .find((v) => v.startsWith('easylink_sandbox='));
           if (cookie) sessions.delete(cookie.slice('easylink_sandbox='.length));
+          record(200);
           return json(
             response,
             200,
@@ -132,16 +149,28 @@ async function startSandboxBrowserServer({
           );
         }
         const account = accountFor(request);
-        if (!account) return json(response, 401, { ok: false, error: 'Sandbox login required' });
-        if (url.pathname === '/api/auth/me')
+        if (!account) {
+          record(401);
+          return json(response, 401, { ok: false, error: 'Sandbox login required' });
+        }
+        if (url.pathname === '/api/auth/me') {
+          record(200);
           return json(response, 200, { ok: true, user: userFor(account) });
-        if (url.pathname === '/api/groups')
+        }
+        if (url.pathname === '/api/groups') {
+          record(200);
           return json(response, 200, { ok: true, groups: groupsFor(account) });
-        if (url.pathname === '/api/holidays') return json(response, 200, []);
+        }
+        if (url.pathname === '/api/holidays') {
+          record(200);
+          return json(response, 200, []);
+        }
         const allowed = groupsFor(account).map((g) => g.id);
         const requested = url.searchParams.get('group_id');
-        if (requested && !allowed.includes(Number(requested)))
+        if (requested && !allowed.includes(Number(requested))) {
+          record(403);
           return json(response, 403, { ok: false, error: 'Outside sandbox unit scope' });
+        }
         if (url.pathname === '/api/attendance') {
           const placeholders = allowed.map(() => '?').join(',');
           const rows = allowed.length
@@ -160,6 +189,7 @@ async function startSandboxBrowserServer({
                 .all(...allowed, ...(requested ? [Number(requested)] : []))
             : [];
           // Display-only sample projection, not unresolved shift classification.
+          record(200);
           return json(response, 200, {
             rows: rows.map((row) => ({
               ...row,
@@ -172,6 +202,7 @@ async function startSandboxBrowserServer({
         }
         if (url.pathname === '/api/sandbox/schedule' && request.method === 'GET') {
           const group = Number(url.searchParams.get('group_id'));
+          record(200);
           return json(response, 200, {
             ok: true,
             schedule: sandbox.readSchedule(account.id, group, '2026-12'),
@@ -179,16 +210,20 @@ async function startSandboxBrowserServer({
         }
         if (url.pathname === '/api/sandbox/proposals' && request.method === 'POST') {
           const input = await body(request);
+          const id = sandbox.submit(account.id, input.group_id, input.month, input.rows);
+          record(200);
           return json(response, 200, {
             ok: true,
-            id: sandbox.submit(account.id, input.group_id, input.month, input.rows),
+            id,
           });
         }
         const action = url.pathname.match(/^\/api\/sandbox\/proposals\/(\d+)\/(approve|publish)$/);
         if (action && request.method === 'POST') {
           sandbox[action[2]](account.id, Number(action[1]));
+          record(200);
           return json(response, 200, { ok: true });
         }
+        record(404);
         return json(response, 404, { ok: false, error: 'API not implemented in sandbox' });
       }
       if (!['GET', 'HEAD'].includes(request.method)) return json(response, 405, { ok: false });
@@ -225,6 +260,7 @@ async function startSandboxBrowserServer({
       response.end(content);
     } catch (error) {
       const forbidden = /Forbidden/.test(error.message);
+      record(forbidden ? 403 : 400, forbidden ? 'scope-denied' : 'invalid-operation');
       json(response, forbidden ? 403 : 400, {
         ok: false,
         error: forbidden ? 'Outside sandbox unit scope or capability' : 'Invalid sandbox operation',
@@ -238,6 +274,7 @@ async function startSandboxBrowserServer({
   const address = server.address();
   return {
     url: `http://127.0.0.1:${address.port}`,
+    requestLog,
     async close() {
       await new Promise((resolve) => server.close(resolve));
       sessions.clear();

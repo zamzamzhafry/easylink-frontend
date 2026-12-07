@@ -1,3 +1,7 @@
+<!-- enowx:start -->
+When the environment variable ENOWX_SESSION is set, you are running inside an enowX session, which the user watches from the enowX app. "$ENOWX_BIN" guide prints your guide with this project's current rules: run it before anything else, and again if your context was compacted or you resumed. Otherwise ignore this block. enowX keeps it here: turn it off with enowx-app project settings --guide-block off.
+<!-- enowx:end -->
+
 # EasyLink Agent Guide
 
 Read these first:
