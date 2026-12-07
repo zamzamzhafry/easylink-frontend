@@ -119,6 +119,72 @@ test('mobile navigation leaves the full page width and closes on Escape', async 
     .toBe(true);
 });
 
+test('global Help dialog shows a safe interactive example and restores focus', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('easylink_locale', 'id'));
+  await mockUiApis(page, adminUser);
+  await page.goto('/attendance');
+  const launcher = page
+    .locator('.app-sidebar')
+    .getByRole('button', { name: /Bantuan halaman|Page help/ });
+  await expect(launcher).toBeVisible();
+  await launcher.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: /Bantuan halaman|Page help/ });
+  await expect(dialog).toBeVisible();
+  const example = dialog.getByLabel('Contoh filter');
+  await example.selectOption('Terlambat');
+  await expect(dialog.getByRole('button', { name: /Contoh Pegawai A/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Contoh Pegawai B/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: /Contoh Pegawai A/ }).click();
+  await expect(dialog.getByRole('status')).toContainText('Tidak ada data yang disimpan');
+  await expect(page.getByRole('button', { name: /Mulai panduan|Start guide/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+});
+
+test('guided spotlight tour has accessible steps and can be skipped', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('easylink_locale', 'id'));
+  await mockUiApis(page, adminUser);
+  await page.goto('/attendance');
+  const launcher = page
+    .locator('.app-sidebar')
+    .getByRole('button', { name: /Bantuan halaman|Page help/ });
+  await launcher.click();
+  const helpDialog = page.getByRole('dialog', { name: /Bantuan halaman|Page help/ });
+  await helpDialog.getByRole('button', { name: /Mulai panduan|Start guide/ }).click();
+  const tour = page.getByTestId('guided-tour');
+  await expect(tour.getByRole('dialog', { name: /Kenali halaman|Know this page/ })).toBeVisible();
+  await expect(page.locator('[data-tour-active="true"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tour).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: /Bantuan halaman|Page help/ })).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('easylink:v1:help-tour-completed')))
+    .toBeNull();
+});
+
+test('shared skeleton uses reduced-motion fallback and semantic surfaces', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/login');
+  const mounted = await page.evaluate(() => {
+    const node = document.createElement('div');
+    node.className = 'ui-skeleton h-6 w-40';
+    node.dataset.testid = 'reduced-skeleton';
+    document.body.append(node);
+    return true;
+  });
+  expect(mounted).toBe(true);
+  const skeleton = page.getByTestId('reduced-skeleton');
+  await expect(skeleton).toBeVisible();
+  await expect(skeleton).toHaveCSS('background-color', 'rgb(240, 238, 234)');
+  await expect(skeleton).toHaveCSS('border-top-style', 'solid');
+  await expect
+    .poll(() => skeleton.evaluate((node) => getComputedStyle(node, '::after').animationDuration))
+    .toBe('1e-05s');
+});
+
 test('attendance refresh failure retains rows and retry recovers', async ({ page }) => {
   await mockUiApis(page, adminUser);
   let failing = false;

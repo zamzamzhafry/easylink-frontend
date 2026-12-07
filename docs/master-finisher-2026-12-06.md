@@ -415,6 +415,10 @@ anti-flash bootstrap, semantic tokens, local system font stack). 101 unit tests,
 71 production-local browser checks, standalone typecheck and build pass. See
 `docs/agent-context/ui-overhaul-phase0-1-baseline.md`. SQLite-login/CDP E2E is
 intermittent under combined load and is not included in the 71 browser count.
+Phase 2 adds global contextual Help, a safe local interactive example, optional
+keyboard/Escape spotlight tour, shared focus-managed modal, and reduced-motion
+skeletons. Browser smoke 73 pass; unit 101 pass; build/typecheck pass; lint has
+one existing pagination warning. SQLite-login/CDP test remains intermittent.
 
 SQLite sandbox: lihat `docs/testing-sqlite-sandbox.md`. Engine testing lokal
 berjalan tanpa server DB; harness test-only belum terhubung ke endpoint aplikasi.

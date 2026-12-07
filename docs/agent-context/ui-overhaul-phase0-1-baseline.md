@@ -4,6 +4,7 @@
 
 - Branch: `improvement/easylink-ui-overhaul`, base `df1b71e`.
 - Phase 1 checkpoint: `9c01a13`.
+- Phase 2 checkpoint is included in this worktree.
 - Dedicated branch only; no auth/schema/attendance-rule changes.
 - Product decisions/acceptance: `C:/Users/TECH NEWB/.opencode/plan/easylink-ui-overhaul.md`.
 - Current slice: Phase 0 baseline + Phase 1 visual/theme foundations.
@@ -71,6 +72,27 @@
 5. Continue Phase 2 Help modal, tutorial, and skeleton primitives when foundations
    settle.
 6. Design concise, Indonesian-first opt-in guidance; examples never write data.
+
+## Phase 2 checkpoint
+
+- Global Help entry is rendered in authenticated sidebar navigation, with compact
+  Indonesian-first page context and a local-only interactive example filter.
+- Guided spotlight is opt-in. It dims only areas around the current target,
+  provides step/back/next/skip/finish, supports Escape, restores the Help trigger,
+  and only persists completion on successful finish.
+- Tours continue inside the Help dialog context; the dialog remains behind the
+  spotlight so accessibility tree and modal semantics stay coherent.
+- Shared `ModalShell` now exposes dialog semantics, Escape, focus trap/restore,
+  scroll lock and optional explicit return-focus target.
+- Shared token-aware `Skeleton` and composed `PageSkeleton` added. Initial auth
+  loading now uses the shared page skeleton. Reduced-motion turns shimmer into
+  a static placeholder.
+- Help/tour/skeleton tests: 3 pass. All-page + theme/reduced-motion browser smoke:
+  73 pass. Full unit suite remains 101 pass. Build/typecheck pass after Phase 2.
+  Lint has zero errors and one existing pagination dependency-spread warning.
+- Known gap: Help trigger currently follows sidebar placement; compact mobile has
+  the drawer. Phase 2.1 should decide if a persistent header Help affordance is
+  needed on every page, without adding fixed visual clutter.
 
 Current CSS warnings: legacy light selector groups still mention the removed theme
 button; harmless but clean in the next focused pass. Check selector legibility when

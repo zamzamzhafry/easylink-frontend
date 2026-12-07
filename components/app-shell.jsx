@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils';
 import useAuthSession from '@/hooks/use-auth-session';
 import useViewMode from '@/hooks/use-view-mode';
 import { Menu } from 'lucide-react';
+import HelpCenter from '@/components/ui/help-center';
+import { PageSkeleton } from '@/components/ui/skeleton';
 
 const STORAGE_KEY = 'easylink_sidebar_collapsed';
 const RIGHT_SIDEBAR_STORAGE_KEY = 'easylink_right_sidebar_collapsed';
@@ -78,6 +80,8 @@ export default function AppShell({ children }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const mobileNavTriggerRef = useRef(null);
+  const helpTriggerRef = useRef(null);
+  const [tourActive, setTourActive] = useState(false);
   const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(() => {
     if (typeof window === 'undefined' || isLoginPage) return true;
     try {
@@ -241,19 +245,7 @@ export default function AppShell({ children }) {
   }
 
   if (authLoading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center p-6">
-        <div className="app-shell-status w-full max-w-sm space-y-4 rounded-2xl border border-slate-200/60 bg-white/80 p-6 shadow-md shadow-slate-900/20 dark:border-slate-800/70 dark:bg-slate-950/60">
-          <div className="h-4 w-3/4 rounded-full bg-slate-200 dark:bg-slate-800 animate-pulse" />
-          <div className="h-4 w-full rounded-full bg-slate-200/80 dark:bg-slate-800/80 animate-pulse" />
-          <div className="h-4 w-5/6 rounded-full bg-slate-200/90 dark:bg-slate-800/70 animate-pulse" />
-          <div className="flex items-center justify-between pt-2">
-            <span className="h-3 w-16 rounded-full bg-slate-200/80 dark:bg-slate-800/60 animate-pulse" />
-            <span className="h-3 w-12 rounded-full bg-slate-200/80 dark:bg-slate-800/60 animate-pulse" />
-          </div>
-        </div>
-      </main>
-    );
+    return <PageSkeleton titleWidth="w-48" rows={3} />;
   }
 
   if (!authUser) {
@@ -314,7 +306,7 @@ export default function AppShell({ children }) {
             <span className="font-semibold text-foreground">EasyLink</span>
             <span className="ml-auto truncate text-xs text-muted-foreground">{authUser.nama}</span>
           </header>
-          {mobileNavOpen && (
+            {mobileNavOpen && !tourActive && (
             <button
               type="button"
               onClick={closeMobileNav}
@@ -335,6 +327,14 @@ export default function AppShell({ children }) {
             onLocaleChange={handleLocaleChange}
             viewMode={viewMode}
             onViewModeCycle={cycleViewMode}
+            help={
+              <HelpCenter
+                locale={locale}
+                pathname={pathname || '/'}
+                launcherRef={helpTriggerRef}
+                onTourChange={setTourActive}
+              />
+            }
           />
           <main
             className={cn(

@@ -51,6 +51,7 @@ export default function Sidebar({
   onViewModeCycle,
   mobileOpen = false,
   onMobileClose,
+  help,
 }) {
   const navRef = useRef(null);
   useEffect(() => {
@@ -347,6 +348,7 @@ export default function Sidebar({
           <Settings className="h-3.5 w-3.5 shrink-0" />
           {!collapsed && t('sidebar.actions.settings')}
         </button>
+        {help}
         <div
           className={cn(
             'mb-2 grid grid-cols-3 gap-1 rounded-lg border border-slate-700 bg-slate-900/70 p-1',
