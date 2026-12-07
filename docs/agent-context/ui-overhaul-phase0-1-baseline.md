@@ -3,6 +3,7 @@
 ## Branch and scope
 
 - Branch: `improvement/easylink-ui-overhaul`, base `df1b71e`.
+- Phase 1 checkpoint: `9c01a13`.
 - Dedicated branch only; no auth/schema/attendance-rule changes.
 - Product decisions/acceptance: `C:/Users/TECH NEWB/.opencode/plan/easylink-ui-overhaul.md`.
 - Current slice: Phase 0 baseline + Phase 1 visual/theme foundations.
@@ -24,7 +25,7 @@
 - Reduced-motion rules existed; status/motion tokens are added. Chart, skeleton,
   and Help refinements remain in later phases.
 
-## Phase 1 implementation in this branch (uncommitted at this checkpoint)
+## Phase 1 implementation in this branch
 
 - Complete semantic light/dark palette: warm neutral surfaces, calm ink text, teal
   as primary/action accent, and semantic success/warning/danger/info.

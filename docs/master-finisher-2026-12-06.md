@@ -334,7 +334,8 @@ Lulus: satu kontrak bisnis dan akses; tidak ada identitas implisit dari PIN.
 - [x] Tutup Admin Ops default; diagnosis opt-in dan akses keyboard benar.
 - [x] Error auth dan Daily Attendance persisten dengan retry dan retained data.
 - [ ] Terapkan retained data/stale/error ke Quick Summaries dan halaman lain.
-- [ ] UI overhaul Phases 1-5 dilacak terpisah di plan
+- [x] UI overhaul direncanakan terpisah di plan; Phase 1 commit `9c01a13`,
+  belum menandakan overhaul selesai.
   `C:\Users\TECH NEWB\.opencode\plan\easylink-ui-overhaul.md` dan branch
   `improvement/easylink-ui-overhaul`; jangan tandai overhaul selesai per subphase.
 - [x] Phase 1 theme system: system/light/dark selector, preference migration,
