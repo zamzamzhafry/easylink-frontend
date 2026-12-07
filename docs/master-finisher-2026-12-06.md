@@ -334,6 +334,11 @@ Lulus: satu kontrak bisnis dan akses; tidak ada identitas implisit dari PIN.
 - [x] Tutup Admin Ops default; diagnosis opt-in dan akses keyboard benar.
 - [x] Error auth dan Daily Attendance persisten dengan retry dan retained data.
 - [ ] Terapkan retained data/stale/error ke Quick Summaries dan halaman lain.
+- [ ] UI overhaul Phases 1-5 dilacak terpisah di plan
+  `C:\Users\TECH NEWB\.opencode\plan\easylink-ui-overhaul.md` dan branch
+  `improvement/easylink-ui-overhaul`; jangan tandai overhaul selesai per subphase.
+- [x] Phase 1 theme system: system/light/dark selector, preference migration,
+  early theme bootstrap, light/dark semantic token foundation dan local-safe fonts.
 - [x] Quick Summaries Attendance/Schedule: retained hasil, filter/request guard,
   kartu mobile, timestamp dan banner retry.
 - [x] Users/Scan Log: retained fetch paginated berdasarkan resource key dan
@@ -402,6 +407,13 @@ terpisah, bukan diklaim selesai dari mock. Item keputusan yang disahkan boleh
 ditandai selesai tanpa mengklaim implementasinya selesai.
 
 ## Bukti dogfood sesi ini
+
+UI overhaul branch `improvement/easylink-ui-overhaul`: Phase 1 theme foundations
+validated locally (system/light/dark selector, legacy preference migration,
+anti-flash bootstrap, semantic tokens, local system font stack). 101 unit tests,
+71 production-local browser checks, standalone typecheck and build pass. See
+`docs/agent-context/ui-overhaul-phase0-1-baseline.md`. SQLite-login/CDP E2E is
+intermittent under combined load and is not included in the 71 browser count.
 
 SQLite sandbox: lihat `docs/testing-sqlite-sandbox.md`. Engine testing lokal
 berjalan tanpa server DB; harness test-only belum terhubung ke endpoint aplikasi.

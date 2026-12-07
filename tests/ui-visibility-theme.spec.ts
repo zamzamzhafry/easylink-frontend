@@ -72,7 +72,10 @@ test('employee navigation hides admin surfaces and direct review access redirect
   await expect(page.getByRole('link', { name: /schedule/i })).toBeVisible();
   await expect(page.locator('.app-sidebar').getByText('Employee Preview')).toBeVisible();
 
-  await page.goto('/attendance/review');
+  await Promise.all([
+    page.waitForURL(/\/attendance$/, { timeout: 15_000 }),
+    page.goto('/attendance/review', { waitUntil: 'domcontentloaded' }),
+  ]);
   await expect(page).toHaveURL(/\/attendance$/, { timeout: 15_000 });
 });
 
@@ -191,8 +194,8 @@ test('users pagination retry recovers without changing its filter', async ({ pag
                 nama: 'Retained User',
                 privilege: 1,
                 scan_total: 2,
-            scan_days: 1,
-            groups: [],
+                scan_days: 1,
+                groups: [],
               },
             ],
             total: 1,
@@ -226,13 +229,30 @@ test('Indonesian session error keeps navigation and retry understandable', async
 test('scanlog refresh retains records on failure and retry recovers', async ({ page }) => {
   await mockUiApis(page, adminUser);
   let failing = false;
-  await page.route('**/api/scanlog?**', route => route.fulfill({
-    status: failing ? 503 : 200,
-    json: failing ? { error: 'Scanlog unavailable' } : {
-      items: [{ pin: 'retained-pin', scan_date: '2026-12-06', scan_time: '07:00', verifymode: 1, iomode: 0, workcode: 0, sn: 'sample' }],
-      total: 1, page: 1, limit: 250, pages: 1,
-    },
-  }));
+  await page.route('**/api/scanlog?**', (route) =>
+    route.fulfill({
+      status: failing ? 503 : 200,
+      json: failing
+        ? { error: 'Scanlog unavailable' }
+        : {
+            items: [
+              {
+                pin: 'retained-pin',
+                scan_date: '2026-12-06',
+                scan_time: '07:00',
+                verifymode: 1,
+                iomode: 0,
+                workcode: 0,
+                sn: 'sample',
+              },
+            ],
+            total: 1,
+            page: 1,
+            limit: 250,
+            pages: 1,
+          },
+    })
+  );
   await page.goto('/scanlog');
   await expect(page.getByRole('cell', { name: 'retained-pin' })).toBeVisible();
   failing = true;
@@ -354,7 +374,7 @@ test('a late attendance response cannot overwrite a newer date filter', async ({
 });
 
 for (const width of [390, 768, 1024, 1440]) {
-  test(`attendance layout fits ${width}px in dark and light themes`, async ({ page }) => {
+  test(`attendance layout fits ${width}px in dark and light themes`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await mockUiApis(page, adminUser);
     await page.route('**/api/attendance?**', (route) =>
@@ -378,12 +398,20 @@ for (const width of [390, 768, 1024, 1440]) {
     );
     await page.goto('/attendance');
     await expect(page.locator('span').filter({ hasText: /^Layout Employee$/ })).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath(`attendance-${width}-dark.png`),
+      fullPage: true,
+    });
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
     if (width < 768) await page.getByRole('button', { name: 'Open navigation' }).click();
-    await page.getByRole('button', { name: 'Light Mode', exact: true }).click();
+    await page.locator('.app-sidebar').getByRole('button', { name: 'Light', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.screenshot({
+      path: testInfo.outputPath(`attendance-${width}-light.png`),
+      fullPage: true,
+    });
     if (width < 768) await page.keyboard.press('Escape');
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -414,28 +442,36 @@ for (const status of [429, 503]) {
   });
 }
 
-test('theme toggle persists and applies native light color scheme', async ({ page }) => {
+test('theme preference defaults to system, follows changes and manual selection persists', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await mockUiApis(page, adminUser);
   await page.goto('/attendance');
 
   const root = page.locator('html');
-  await page.getByRole('button', { name: /light mode/i }).click();
+  const preference = page.getByRole('group', { name: 'Display theme' });
+  await expect(preference.getByRole('button', { name: 'System' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => root.evaluate((node) => getComputedStyle(node).colorScheme)).toBe('dark');
+
+  await page.emulateMedia({ colorScheme: 'light' });
   await expect(root).toHaveAttribute('data-theme', 'light');
+
+  await preference.getByRole('button', { name: 'Dark', exact: true }).click();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+
+  await preference.getByRole('button', { name: 'Light', exact: true }).click();
+  await expect(root).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('body')).toHaveCSS('color', 'rgb(30, 39, 52)');
   await expect
-    .poll(() => root.evaluate((node) => getComputedStyle(node).colorScheme))
-    .toBe('light');
-  await expect(page.locator('body')).toHaveCSS('color', 'rgb(15, 23, 41)');
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('easylink_theme')))
-    .toBe('light');
-  await expect(page.locator('.app-sidebar-viewmode-btn')).toHaveCSS(
-    'background-color',
-    'rgba(250, 252, 249, 0.92)'
-  );
-  await expect(page.locator('.app-sidebar-locale')).toHaveCSS(
-    'background-color',
-    'rgba(250, 252, 249, 0.92)'
-  );
+    .poll(() => page.evaluate(() => localStorage.getItem('easylink:v2:theme-preference')))
+    .toBe('"light"');
 
   await page.reload();
   await expect(root).toHaveAttribute('data-theme', 'light');
@@ -443,10 +479,72 @@ test('theme toggle persists and applies native light color scheme', async ({ pag
     .poll(() => root.evaluate((node) => getComputedStyle(node).colorScheme))
     .toBe('light');
 
-  await page.getByRole('button', { name: /dark mode/i }).click();
+  await preference.getByRole('button', { name: 'System' }).click();
+  await expect(root).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
   await expect(root).toHaveAttribute('data-theme', 'dark');
-  await expect.poll(() => root.evaluate((node) => getComputedStyle(node).colorScheme)).toBe('dark');
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('easylink_theme'))).toBe('dark');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('easylink:v2:theme-preference')))
+    .toBe('"system"');
+});
+
+test('legacy explicit theme migrates into versioned manual preference', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('easylink_theme', 'light'));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await mockUiApis(page, adminUser);
+  await page.goto('/attendance');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('easylink:v2:theme-preference')))
+    .toBe('"light"');
+});
+
+test('system theme is applied before page hydration and sets native color scheme', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => {
+    localStorage.removeItem('easylink:v2:theme-preference');
+    localStorage.removeItem('easylink_theme');
+  });
+  await mockUiApis(page, adminUser);
+  await page.goto('/attendance');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(
+    page
+      .locator('.app-sidebar')
+      .getByRole('group', { name: 'Display theme' })
+      .getByRole('button', { name: 'System' })
+  ).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('OS theme changes update system mode but never override manual theme', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(() => localStorage.removeItem('easylink:v2:theme-preference'));
+  await mockUiApis(page, adminUser);
+  await page.goto('/attendance');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const selector = page.locator('.app-sidebar').getByRole('group', { name: 'Display theme' });
+  await selector.getByRole('button', { name: 'Light' }).click();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'light');
+});
+
+test('versioned theme preference self-heals an unknown value to system', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('easylink:v2:theme-preference', '"neon"'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await mockUiApis(page, adminUser);
+  await page.goto('/attendance');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('easylink:v2:theme-preference')))
+    .toBe('"system"');
 });
 
 test('attendance Excel export downloads an xlsx workbook', async ({ page }) => {

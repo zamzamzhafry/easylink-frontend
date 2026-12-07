@@ -21,10 +21,8 @@ import { Menu } from 'lucide-react';
 
 const STORAGE_KEY = 'easylink_sidebar_collapsed';
 const RIGHT_SIDEBAR_STORAGE_KEY = 'easylink_right_sidebar_collapsed';
-const THEME_KEY = 'easylink_theme';
+const THEME_KEY = 'easylink:v2:theme-preference';
 const LOCALE_KEY = 'easylink_locale';
-const FALLBACK_EVENT_NAME = 'easylink:themeRemountFallback';
-const FALLBACK_EVENTS_PROPERTY = '__easylinkThemeFallbackEvents';
 
 const AppLocaleContext = createContext({
   locale: 'en',
@@ -42,6 +40,31 @@ function resolveAppLocale(locale) {
   if (normalized === 'en' || normalized === 'id') return normalized;
   const [primary] = normalized.split(/[-_]/);
   return primary === 'en' || primary === 'id' ? primary : 'en';
+}
+
+const THEME_PREFERENCES = ['system', 'light', 'dark'];
+function readThemePreference() {
+  try {
+    const saved = window.localStorage.getItem(THEME_KEY);
+    if (!saved) {
+      const legacy = window.localStorage.getItem('easylink_theme');
+      const migrated = legacy === 'light' || legacy === 'dark' ? legacy : 'system';
+      window.localStorage.setItem(THEME_KEY, JSON.stringify(migrated));
+      return migrated;
+    }
+    const parsed = JSON.parse(saved);
+    if (THEME_PREFERENCES.includes(parsed)) return parsed;
+    window.localStorage.setItem(THEME_KEY, JSON.stringify('system'));
+    return 'system';
+  } catch {
+    return 'system';
+  }
+}
+function resolveTheme(preference, systemDark) {
+  return preference === 'system' ? (systemDark ? 'dark' : 'light') : preference;
+}
+function getSystemDark() {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
 export function useAppLocale() {
@@ -72,55 +95,37 @@ export default function AppShell({ children }) {
   } = useAuthSession();
   const authUser = isLoginPage ? null : hookUser;
   const authLoading = isLoginPage ? false : hookLoading;
-  const [theme, setTheme] = useState('dark');
-  const [locale, setLocale] = useState('en');
-  const [remountKey, setRemountKey] = useState(0);
-  const { viewMode, cycleViewMode } = useViewMode();
-  const fallbackTriggeredRef = useRef(false);
-  const showRightSidebar = Boolean(authUser?.is_admin) && !isLoginPage;
-  const recordThemeFallbackEvent = (currentTheme, expectedTheme) => {
-    if (typeof window === 'undefined') return;
-    const eventRecord = {
-      type: 'theme-remount-fallback',
-      expectedTheme,
-      currentTheme,
-      timestamp: new Date().toISOString(),
-    };
-    const existing = Array.isArray(window[FALLBACK_EVENTS_PROPERTY])
-      ? window[FALLBACK_EVENTS_PROPERTY]
-      : [];
-    existing.push(eventRecord);
-    window[FALLBACK_EVENTS_PROPERTY] = existing;
-    window.dispatchEvent(new CustomEvent(FALLBACK_EVENT_NAME, { detail: eventRecord }));
-  };
-
-  const scheduleThemeVerification = (expected) => {
-    if (typeof document === 'undefined') return;
-
-    const verify = () => {
-      if (fallbackTriggeredRef.current) return;
-      const current = document.documentElement.getAttribute('data-theme');
-      if (current !== expected) {
-        fallbackTriggeredRef.current = true;
-        recordThemeFallbackEvent(current, expected);
-        setRemountKey((prev) => prev + 1);
-      }
-    };
-
-    if (typeof queueMicrotask === 'function') {
-      queueMicrotask(verify);
-    } else {
-      setTimeout(verify, 0);
+  const [themePreference, setThemePreference] = useState(() => {
+    if (typeof document !== 'undefined') {
+      const bootstrapped = document.documentElement.dataset.themePreference;
+      if (THEME_PREFERENCES.includes(bootstrapped)) return bootstrapped;
     }
-  };
+    return 'system';
+  });
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== 'undefined' ? getSystemDark() : false
+  );
+  const theme = resolveTheme(themePreference, systemDark);
+  const [locale, setLocale] = useState('en');
+  const { viewMode, cycleViewMode } = useViewMode();
+  const showRightSidebar = Boolean(authUser?.is_admin) && !isLoginPage;
+  useEffect(() => {
+    const preference = readThemePreference();
+    setThemePreference(preference);
+    setSystemDark(getSystemDark());
+    const syncSystem = () => setSystemDark(getSystemDark());
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener('change', syncSystem);
+    return () => media.removeEventListener('change', syncSystem);
+  }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const saved = window.localStorage.getItem(THEME_KEY);
-    const nextTheme = saved === 'light' ? 'light' : 'dark';
-    setTheme(nextTheme);
-    document.documentElement.setAttribute('data-theme', nextTheme);
-  }, []);
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.themePreference = themePreference;
+    document.documentElement.style.colorScheme = theme;
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.classList.toggle('light', theme === 'light');
+  }, [theme, themePreference]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -132,18 +137,14 @@ export default function AppShell({ children }) {
     }
   }, []);
 
-  const toggleTheme = () => {
-    setTheme((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try {
-        window.localStorage.setItem(THEME_KEY, next);
-      } catch {
-        // noop
-      }
-      scheduleThemeVerification(next);
-      return next;
-    });
+  const setThemeMode = (nextPreference) => {
+    if (!THEME_PREFERENCES.includes(nextPreference)) return;
+    setThemePreference(nextPreference);
+    try {
+      window.localStorage.setItem(THEME_KEY, JSON.stringify(nextPreference));
+    } catch {
+      /* noop */
+    }
   };
 
   const handleLocaleChange = useCallback((nextLocale) => {
@@ -297,7 +298,7 @@ export default function AppShell({ children }) {
   return (
     <AppLocaleContext.Provider value={localeContextValue}>
       <AppViewModeContext.Provider value={viewMode}>
-        <Fragment key={remountKey}>
+        <Fragment>
           <header className="flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:hidden">
             <button
               ref={mobileNavTriggerRef}
@@ -328,8 +329,8 @@ export default function AppShell({ children }) {
             collapsed={mobileNavOpen ? false : collapsed}
             onToggle={toggleSidebar}
             currentUser={authUser}
-            theme={theme}
-            onThemeToggle={toggleTheme}
+            themePreference={themePreference}
+            onThemePreferenceChange={setThemeMode}
             locale={locale}
             onLocaleChange={handleLocaleChange}
             viewMode={viewMode}

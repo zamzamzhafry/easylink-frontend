@@ -14,6 +14,7 @@ import {
   FileBarChart,
   Fingerprint,
   Languages,
+  LaptopMinimal,
   LayersIcon,
   LayoutDashboard,
   LayoutGrid,
@@ -42,8 +43,8 @@ export default function Sidebar({
   collapsed = false,
   onToggle,
   currentUser = null,
-  theme = 'dark',
-  onThemeToggle,
+  themePreference = 'system',
+  onThemePreferenceChange,
   locale = 'en',
   onLocaleChange,
   viewMode = 'auto',
@@ -346,27 +347,53 @@ export default function Sidebar({
           <Settings className="h-3.5 w-3.5 shrink-0" />
           {!collapsed && t('sidebar.actions.settings')}
         </button>
-        <button
-          type="button"
-          onClick={onThemeToggle}
+        <div
           className={cn(
-            'app-sidebar-theme-btn mb-2 flex w-full items-center rounded-lg border border-slate-700 px-2.5 py-2 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white',
-            collapsed ? 'justify-center' : 'gap-2'
+            'mb-2 grid grid-cols-3 gap-1 rounded-lg border border-slate-700 bg-slate-900/70 p-1',
+            collapsed ? 'grid-cols-1' : ''
           )}
-          title={
-            theme === 'dark'
-              ? t('sidebar.actions.switchToLightMode')
-              : t('sidebar.actions.switchToDarkMode')
-          }
+          role="group"
+          aria-label={resolvedLocale === 'id' ? 'Tema tampilan' : 'Display theme'}
         >
-          {theme === 'dark' ? (
-            <Sun className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-          ) : (
-            <Moon className="h-3.5 w-3.5 shrink-0 text-teal-500" />
-          )}
-          {!collapsed &&
-            (theme === 'dark' ? t('sidebar.actions.lightMode') : t('sidebar.actions.darkMode'))}
-        </button>
+          {[
+            {
+              value: 'system',
+              label: resolvedLocale === 'id' ? 'Ikuti sistem' : 'System',
+              short: resolvedLocale === 'id' ? 'Sis.' : 'Sys.',
+              Icon: LaptopMinimal,
+            },
+            {
+              value: 'light',
+              label: resolvedLocale === 'id' ? 'Terang' : 'Light',
+              short: resolvedLocale === 'id' ? 'Ter.' : 'Light',
+              Icon: Sun,
+            },
+            {
+              value: 'dark',
+              label: resolvedLocale === 'id' ? 'Gelap' : 'Dark',
+              short: resolvedLocale === 'id' ? 'Gel.' : 'Dark',
+              Icon: Moon,
+            },
+          ].map(({ value, label, short, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => onThemePreferenceChange?.(value)}
+              aria-pressed={themePreference === value}
+              aria-label={label}
+              title={label}
+              className={cn(
+                'inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-2 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                themePreference === value
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+              )}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{collapsed ? short : label}</span>
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           onClick={onViewModeCycle}
